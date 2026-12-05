@@ -6,7 +6,7 @@ const Items = preload("res://items.gd")
 const DAY_LENGTH := 300.0
 const SNOW := 800
 
-var player: CharacterBody3D
+var player: Player
 var items: Node3D
 var batches := {}
 var indoor: Array = []

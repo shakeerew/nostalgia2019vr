@@ -1,10 +1,11 @@
 extends Node3D
 # Всё интерактивное: кнопки, дверь, телевизор, подарки, шлемы, телефон, тир.
 const U = preload("res://u.gd")
+const Player = preload("res://player.gd")
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
 var world: Node3D
-var player: CharacterBody3D
+var player: Player
 var buttons: Array = []
 var grabs: Array = []
 var targets: Array = []
