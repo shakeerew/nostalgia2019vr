@@ -409,7 +409,7 @@ func _sellers() -> void:
 		Vector3(83, 1.15, 1.8), Vector3(91, 1.15, -0.2), Vector3(99, 1.15, -0.2), Vector3(105, 1.15, 8.8)]
 	for i in range(places.size()):
 		var g := U.gorilla(self, Color.from_hsv(i * 0.11, 0.55, 0.65))
-		g["root"].position = places[i]
+		g["root"].position = places[i] + Vector3(0, 0.3, 0)
 		g["root"].rotation.y = PI
 		U.part(g["root"], "box", Vector3(0, -0.48, -0.08), Vector3(0.24, 0.3, 0.02), Color(0.1, 0.5, 0.25))
 		U.text(g["root"], "Продавец: привет!", Vector3(0, 0.34, 0), 0.09, Color.WHITE, 180)
