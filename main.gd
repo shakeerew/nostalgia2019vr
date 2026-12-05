@@ -3,6 +3,7 @@ extends Node3D
 const U = preload("res://u.gd")
 const Player = preload("res://player.gd")
 const Items = preload("res://items.gd")
+const Life = preload("res://life.gd")
 const FX = preload("res://fx.gd")
 const DAY_LENGTH := 300.0
 const SNOW := 800
@@ -14,6 +15,16 @@ var indoor: Array = []
 var doors: Array = []
 var npcs: Array = []
 var cars: Array = []
+var towers: Array = []
+var drops: Array = []  # квартиры и дома для доставки
+var wave_time := 0.0
+var _flush_later: Node3D
+var last_hands := [Vector3.ZERO, Vector3.ZERO]
+# участки под магазинами (x, z, ширина, глубина), там нельзя строить высотки
+const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10, 8), Rect2(15, 2, 10, 8),
+	Rect2(-25, 16, 10, 8), Rect2(15, 16, 10, 8), Rect2(-68, 1.5, 12, 16), Rect2(52, -1, 22, 18), Rect2(-68, 17.5, 12, 9),
+	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(-6, -5, 12, 12)]
+const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
 var env: Environment
 var sun: DirectionalLight3D
@@ -37,13 +48,17 @@ func _ready() -> void:
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_city()
 	_home()
-	_flush_batches()
+	var life := Life.new()
+	life.world = self
+	_flush_later = life
 	player = Player.new()
 	add_child(player)
 	items = Items.new()
 	items.world = self
 	items.player = player
 	add_child(items)
+	add_child(_flush_later)  # сугробы добавляются до сборки статики
+	_flush_batches()
 	_npcs()
 	_sellers()
 	_cars()
@@ -56,7 +71,9 @@ func _ready() -> void:
 func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := false, lit := false, tex := "") -> void:
 	if tex == "" and kind == "box" and not lit and minf(size.x, size.z) < 0.3 and size.y > 1.0:
 		tex = "plaster"
-	var key := kind + ":" + ("glow" if lit else tex)
+	var key := kind + ":" + ("glow" if lit else tex) + ":%d_%d" % [floori(pos.x / 100.0), floori(pos.z / 100.0)]
+	if size.x > 100 or size.z > 100:
+		key = kind + ":" + tex + ":big"
 	if not batches.has(key):
 		batches[key] = []
 	batches[key].append([Transform3D(Basis.from_scale(size), pos), color])
@@ -65,6 +82,13 @@ func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := fals
 
 func wall(pos: Vector3, size: Vector3, color: Color, tex := "plaster") -> void:
 	st("box", pos, size, color, true, false, tex)
+
+func is_free(p: Vector3, size: float) -> bool:
+	var area := Rect2(p.x - size / 2, p.z - size / 2, size, size)
+	for r in PLOTS + ROADS + towers:
+		if r.intersects(area):
+			return false
+	return true
 
 func _flush_batches() -> void:
 	var plain := StandardMaterial3D.new()
@@ -139,15 +163,15 @@ func _day(delta: float) -> void:
 
 # ---------- город ----------
 func _city() -> void:
-	U.solid(self, Vector3(0, -0.5, 0), Vector3(330, 1, 330))
-	st("box", Vector3(0, -0.5, 0), Vector3(330, 1, 330), Color(0.93, 0.95, 1.0), false, false, "snow")
-	for z in [-12.0, 32.0]:
+	U.solid(self, Vector3(0, -0.5, 0), Vector3(460, 1, 460))
+	st("box", Vector3(0, -0.5, 0), Vector3(460, 1, 460), Color(0.93, 0.95, 1.0), false, false, "snow")
+	for z in [-12.0, 32.0, 158.0]:
 		_road(Vector3(0, 0.01, z), true)
 	for x in [-42.0, 42.0]:
 		_road(Vector3(x, 0.015, 0), false)
 	for s in [-1.0, 1.0]:
-		wall(Vector3(160 * s, 4, 0), Vector3(1, 8, 320), Color(0.7, 0.76, 0.86), "brick")
-		wall(Vector3(0, 4, 160 * s), Vector3(320, 8, 1), Color(0.7, 0.76, 0.86), "brick")
+		wall(Vector3(225 * s, 4, 0), Vector3(1, 8, 450), Color(0.7, 0.76, 0.86), "brick")
+		wall(Vector3(0, 4, 225 * s), Vector3(450, 8, 1), Color(0.7, 0.76, 0.86), "brick")
 	for i in range(-6, 7):
 		for z in [-125.0, 122.0]:
 			_tower(Vector3(i * 22.0, 0, z), 12.0 + absi(i * 11) % 20, Color(0.72, 0.45, 0.36))
@@ -184,16 +208,53 @@ func _city() -> void:
 				tree(Vector3(x - 2, 0, 38), 1.7)
 	for p in [Vector3(-8, 0, -6), Vector3(8, 0, -6), Vector3(-9, 0, 12), Vector3(9, 0, 12), Vector3(0, 0, 17)]:
 		tree(p, 1.6)
+	# квартиры в высотках и дома в пригороде
+	for x in [-57.0, -19.0, 0.0, 19.0, 57.0]:
+		_drop(Vector3(x, 0, 53.4), PI, "Квартира")
+		_drop(Vector3(x, 0, -57.4), 0.0, "Квартира")
+	var tones := [Color(0.85, 0.55, 0.4), Color(0.55, 0.7, 0.85), Color(0.9, 0.8, 0.5), Color(0.65, 0.8, 0.6)]
+	for i in range(-7, 8):
+		var p := Vector3(i * 19.0, 0, 176)
+		if absf(absf(p.x) - 42) < 9:
+			continue
+		var c: Color = tones[absi(i) % 4]
+		wall(p + Vector3(0, 1.8, 0), Vector3(9, 3.6, 8), c)
+		st("cone", p + Vector3(0, 4.9, 0), Vector3(13, 2.6, 12), Color(0.5, 0.2, 0.18))
+		for x in [-2.8, 2.8]:
+			st("box", p + Vector3(x, 1.7, -4.04), Vector3(1.6, 1.2, 0.05), Color.WHITE, false, true)
+		tree(p + Vector3(6.5, 0, -4), 1.5)
+		_drop(p + Vector3(0, 0, -4.05), PI, "Дом")
+		towers.append(Rect2(p.x - 6.5, p.z - 6, 13, 12))
 	U.text(self, "С НОВЫМ 2019 ГОДОМ!", Vector3(0, 9, -34), 2.4, Color(1, 0.85, 0.2))
 
+func _drop(p: Vector3, yaw: float, kind: String) -> void:
+	var root := U.node(self, p)
+	root.rotation.y = yaw  # локальный +Z смотрит на улицу
+	U.part(root, "box", Vector3(0, 1.15, 0.03), Vector3(1.3, 2.3, 0.04), Color(0.12, 0.08, 0.06))
+	var hinge := U.node(root, Vector3(-0.6, 0, 0.09))
+	U.part(hinge, "box", Vector3(0.6, 1.1, 0), Vector3(1.2, 2.2, 0.07), Color(0.5, 0.28, 0.14))
+	U.part(hinge, "ball", Vector3(1.05, 1.0, 0.07), Vector3.ONE * 0.09, Color(1, 0.8, 0.2))
+	var number := drops.size() + 1
+	U.text(root, "%s %d" % [kind, number], Vector3(0, 2.65, 0.1), 0.3)
+	var g := U.gorilla(root, Color.from_hsv(number * 0.13, 0.55, 0.7))
+	g["root"].position = Vector3(0.1, 1.05, 0.5)
+	g["root"].rotation.y = PI
+	g["root"].visible = false
+	drops.append({"root": root, "hinge": hinge, "monkey": g, "point": root.to_global(Vector3(0, 0, 1.2)), "name": "%s %d" % [kind, number]})
+
 func _road(p: Vector3, along_x: bool) -> void:
-	var size := Vector3(318, 0.02, 8) if along_x else Vector3(8, 0.02, 318)
+	var size := Vector3(448, 0.02, 8) if along_x else Vector3(8, 0.02, 448)
 	st("box", p, size, Color(0.25, 0.26, 0.3), false, false, "asphalt")
-	for i in range(-26, 27):
+	for i in range(-37, 38):
 		var offset := Vector3(i * 6.0, 0.015, 0) if along_x else Vector3(0, 0.015, i * 6.0)
 		st("box", p + offset, Vector3(2.4, 0.01, 0.18) if along_x else Vector3(0.18, 0.01, 2.4), Color(1, 0.9, 0.5))
 
 func _tower(p: Vector3, h: float, color: Color) -> void:
+	var area := Rect2(p.x - 5, p.z - 5.6, 10, 11.2)
+	for r in PLOTS + ROADS:
+		if r.intersects(area):
+			return
+	towers.append(area)
 	wall(p + Vector3(0, h / 2, 0), Vector3(9, h, 9), color, "brick")
 	var level := 3.9
 	while level < h - 2:
@@ -385,7 +446,8 @@ func _update_npcs(delta: float) -> void:
 		var root: Node3D = g["root"]
 		var to_me := me - root.position
 		to_me.y = 0
-		var near := to_me.length() < 2.2
+		var near := to_me.length() < 3.5 and wave_time > 0.0
+		root.visible = to_me.length() < 55.0
 		var goal: Vector3 = g["points"][g["target"]]
 		var to := goal - root.position
 		to.y = 0
@@ -452,8 +514,8 @@ func _update_cars(delta: float) -> void:
 		var blocked := ahead > 0 and ahead < 7 and absf(rel.dot(dir.cross(Vector3.UP))) < 2.0 and rel.y < 3
 		c["speed"] = move_toward(c["speed"], 0.0 if blocked else 6.0, delta * (14.0 if blocked else 3.0))
 		car.position += dir * c["speed"] * delta
-		if car.position.dot(dir) > 150:
-			car.position -= dir * 300
+		if car.position.dot(dir) > 215:
+			car.position -= dir * 430
 		for w in c["wheels"]:
 			w.rotate_x(-c["speed"] * delta / 0.33)
 
@@ -501,10 +563,24 @@ func _update_snow(delta: float) -> void:
 				break
 		snow.set_instance_transform(i, Transform3D(Basis(), p))
 
+# игрок машет: рука у головы или выше и быстро двигается вбок
+func _detect_wave(delta: float) -> void:
+	wave_time = maxf(wave_time - delta, 0.0)
+	var head := player.camera.global_position
+	for i in range(2):
+		var p: Vector3 = player.hands[i]["grip"].global_position - head
+		var speed: float = Vector2(p.x - last_hands[i].x, p.z - last_hands[i].z).length() / maxf(delta, 0.001)
+		if p.y > -0.12 and speed > 0.5 and speed < 8.0:
+			wave_time = 2.0
+		last_hands[i] = p
+
 func _process(delta: float) -> void:
 	clock += delta
+	_detect_wave(delta)
 	for g in sellers:
-		var close: bool = player.camera.global_position.distance_to(g["root"].position) < 4.0
+		var distance: float = player.camera.global_position.distance_to(g["root"].position)
+		g["root"].visible = distance < 40.0
+		var close := distance < 5.0 and wave_time > 0.0
 		g["arms"][1].rotation.z = 2.4 + sin(clock * 8) * 0.35 if close else 0.0
 	_day(delta)
 	_update_npcs(delta)

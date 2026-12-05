@@ -145,4 +145,6 @@ static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 			for k in range(3):
 				capsule(arm, Vector3(side * (0.15 + k * 0.03), -0.65, -0.02), 0.014, 0.08, skin)
 			arms.append(arm)
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = 16.0 if mi.scale.x < 0.12 else 55.0
 	return {"root": root, "head": head, "arms": arms}

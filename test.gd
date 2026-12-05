@@ -55,13 +55,23 @@ func logic() -> void:
 	for g in items.grabs.duplicate():
 		if g["kind"] == "box":
 			items.open_box(g)
-	items.start_job()
-	await wait(20)
-	items.job["item"]["fall"] = false
-	items.job["item"]["node"].global_position = items.job["goal"] + Vector3(0, 0.2, 0)
-	await wait(5)
+	items.show_app("orders")
+	items.accept_order()
+	await wait(10)
+	var before: int = items.money
+	var parcel: Dictionary = items.job["item"]
+	items.job["picked"] = true
+	parcel["fall"] = false
+	parcel["node"].global_position = main.drops[items.job["drop"]]["point"] + Vector3(0, 0.5, 0)
+	await create_timer(4.5).timeout
 	assert(items.job.is_empty())
-	print("job ok, money ", items.money)
+	assert(items.money > before)
+	print("delivery ok ", items.money - before)
+	# высотки не стоят на дорогах и магазинах
+	for tower in main.towers:
+		for r in main.ROADS + main.PLOTS:
+			assert(not tower.intersects(r))
+	print("towers ", main.towers.size(), " drops ", main.drops.size())
 	items.enter_car(items.get_children().filter(func(n): return n is Node3D and n.position.z == 15.0)[0])
 	await wait(10)
 	items.exit_car()
@@ -98,6 +108,9 @@ func shots() -> void:
 		["courier", Vector3(-50, 5, -2), Vector3(-64, 1, 14), 0.5],
 		["mall", Vector3(94, 3.4, 19), Vector3(94, 1.2, 2), 0.5],
 		["monkey", Vector3(83, 1.2, 4.0), Vector3(83, 0.75, 1.8), 0.5],
+		["pickup", Vector3(-55, 2.2, 20), Vector3(-61, 0.8, 11), 0.5],
+		["suburb", Vector3(-12, 6, 150), Vector3(10, 4, 185), 0.45],
+		["kiosk", Vector3(-13.5, 1.0, -25.5), Vector3(-12.4, 0.7, -28.6), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
 	for v in views:
 		main.day_time = v[3]

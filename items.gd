@@ -5,6 +5,7 @@ const Player = preload("res://player.gd")
 const FX = preload("res://fx.gd")
 const NAMES := {"banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
 const LIBRARY := {"q1": ["banana", "bubbles"], "q2": ["banana", "shooter", "bubbles"], "q3": ["banana", "shooter", "boxing", "bubbles", "snow"]}
+const PICKUP := Vector3(-60, 0, 13.5)
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
 var world: Node3D
@@ -60,7 +61,6 @@ func _ready() -> void:
 	_phone()
 	_headset("q2", "Meta Quest 2 (витрина)", Vector3(16, 1.05, -34), Color(0.92, 0.92, 0.94))
 	_headset("q3", "Meta Quest 3 (витрина)", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
-	_range()
 	_shops()
 	_load()
 	wallet = U.text(self, "", Vector3.ZERO, 0.035, Color(0.5, 1, 0.5))
@@ -299,23 +299,7 @@ func h_exit() -> bool:
 			return true
 	return false
 
-# ---------- тир на улице и бластер ----------
-func _range() -> void:
-	var stand := U.node(self, Vector3(9, 0, 3))
-	U.part(stand, "box", Vector3(0, 0.45, 0), Vector3(1.2, 0.9, 0.7), Color(0.5, 0.3, 0.15))
-	U.text(stand, "ТИР: возьми бластер (grip),\nстреляй триггером", Vector3(0, 2.0, 0), 0.14)
-	var gun := U.node(self, Vector3(9, 1.0, 3))
-	U.part(gun, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(1, 0.5, 0.05))
-	U.part(gun, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
-	U.part(gun, "box", Vector3(0, 0.03, -0.22), Vector3(0.035, 0.035, 0.07), Color(0.2, 0.8, 1), true)
-	add_grab("gun", gun)
-	for i in range(5):
-		var t := U.node(self, Vector3(6.5 + i * 1.3, 1.5 + (i % 2) * 0.6, -3))
-		U.part(t, "ball", Vector3.ZERO, Vector3(0.6, 0.6, 0.1), Color(0.9, 0.1, 0.1))
-		U.part(t, "ball", Vector3(0, 0, 0.04), Vector3(0.38, 0.38, 0.08), Color.WHITE)
-		U.part(t, "ball", Vector3(0, 0, 0.08), Vector3(0.15, 0.15, 0.06), Color(0.9, 0.1, 0.1))
-		targets.append(t)
-
+# ---------- бластер ----------
 func shoot(h: Dictionary) -> void:
 	var aim: Node3D = h["aim"]
 	var from := player.hand_pos(h)
@@ -384,9 +368,14 @@ func show_app(app: String) -> void:
 		var apps := [["Камера", "camera"], ["Фото", "photos"], ["Игра", "game"], ["Видео", "video"]]
 		for i in range(4):
 			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.06 - (i / 2) * 0.09, 0.004), Vector2(0.082, 0.072), Color.from_hsv(i * 0.23, 0.65, 0.75), apps[i][0], show_app.bind(apps[i][1]))
+		_key(Vector3(0, -0.12, 0.004), Vector2(0.176, 0.05), Color(0.9, 0.55, 0.05), "Заказы", show_app.bind("orders"))
 		return
 	_key(Vector3(-0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.35, 0.35, 0.4), "Назад", show_app.bind("menu"))
-	if app == "camera":
+	if app == "orders":
+		U.text(phone_page, job_text(), Vector3(0, 0.05, 0.006), 0.017)
+		if job.is_empty():
+			_key(Vector3(0, -0.08, 0.004), Vector2(0.15, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
+	elif app == "camera":
 		_screen(phone_view.get_texture(), Vector3(0, 0.025, 0.003), Vector2(0.19, 0.2375))
 		_key(Vector3(0.03, -0.125, 0.004), Vector2(0.08, 0.035), Color(0.85, 0.2, 0.2), "Снимок", take_photo)
 		_key(Vector3(0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.2, 0.4, 0.7), "Селфи", flip_camera)
@@ -404,6 +393,10 @@ func show_app(app: String) -> void:
 		for i in range(10):
 			video_bits.append(U.part(phone_page, "ball", Vector3.ZERO, Vector3.ONE * 0.016, Color.from_hsv(i / 10.0, 0.7, 1), true))
 		_key(Vector3(0.045, -0.16, 0.004), Vector2(0.095, 0.035), Color(0.2, 0.4, 0.7), "Дальше", next_video)
+
+func accept_order() -> void:
+	start_job()
+	show_app.call_deferred("orders")
 
 func next_video() -> void:
 	tv_next()
@@ -591,22 +584,23 @@ func _process(delta: float) -> void:
 
 # ---------- магазины, деньги, работа, машины, дом ----------
 func _shops() -> void:
-	_stand(Vector3(-15, 1.0, -22), [["Бургер", 100, "burger"], ["Картошка", 70, "fries"]])
-	_stand(Vector3(13, 1.0, -22), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
-	_stand(Vector3(-18, 1.0, 7), [["Бластер", 300, "gun"]])
-	_stand(Vector3(22, 1.0, 7), [["Телефон", 800, "phone"]])
-	_stand(Vector3(-18, 1.0, 21), [["Спиннер", 150, "spinner"]])
-	_stand(Vector3(22, 1.0, 21), [["Мандарин", 40, "fruit"]])
-	_stand(Vector3(59, 1.0, 8), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
-	_stand(Vector3(-59, 1.0, 23), [["Новый дом", 5000, "house"]])
-	# торговый центр
-	_stand(Vector3(83, 1.0, 5), [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]])
-	_stand(Vector3(91, 1.0, 3), [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]])
-	_stand(Vector3(99, 1.0, 3), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
-	_stand(Vector3(105, 1.0, 12), [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]])
-	var desk := U.node(self, Vector3(-59, 1.0, 7))
-	button(desk, Vector3.ZERO, Vector3(0.5, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Взять заказ", start_job)
-	U.text(desk, "Отнеси посылку к зелёному столбу\nи положи там", Vector3(0, 0.4, 0), 0.09)
+	_stand(Vector3(-12.4, 0.65, -28.6), [["Бургер", 100, "burger"], ["Картошка", 70, "fries"]])
+	_stand(Vector3(13.4, 0.65, -33.4), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
+	_stand(Vector3(-20.6, 0.65, 4.9), [["Бластер", 300, "gun"]])
+	_stand(Vector3(19.4, 0.65, 4.9), [["Телефон", 800, "phone"]])
+	_stand(Vector3(-20.6, 0.65, 18.9), [["Спиннер", 150, "spinner"]])
+	_stand(Vector3(19.4, 0.65, 18.9), [["Мандарин", 40, "fruit"]])
+	_stand(Vector3(60.4, 0.65, 4.6), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
+	_stand(Vector3(-63.0, 0.65, 20.7), [["Новый дом", 5000, "house"]])
+	_stand(Vector3(83.0, 0.65, 4.4), [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]])
+	_stand(Vector3(91.0, 0.65, 2.4), [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]])
+	_stand(Vector3(99.0, 0.65, 2.4), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
+	_stand(Vector3(105.0, 0.65, 11.4), [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]])
+	# пункт выдачи заказов у офиса доставки
+	var desk := U.node(self, PICKUP)
+	U.part(desk, "box", Vector3(0, 0.25, 0), Vector3(1.8, 0.5, 0.8), Color(0.75, 0.5, 0.15))
+	U.text(desk, "ПУНКТ ВЫДАЧИ ЗАКАЗОВ\nЗаказ: приложение в телефоне\nили зелёная кнопка", Vector3(0, 1.45, 0), 0.13)
+	button(desk, Vector3(1.15, 0.7, 0), Vector3(0.4, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Заказ", start_job)
 	var bin := U.node(self, Vector3(14.5, 0.4, -20))
 	U.part(bin, "cyl", Vector3.ZERO, Vector3(0.7, 0.8, 0.7), Color(0.2, 0.35, 0.3))
 	U.text(bin, "Мусорка для коробок", Vector3(0, 0.65, 0), 0.09)
@@ -614,7 +608,9 @@ func _shops() -> void:
 
 func _stand(pos: Vector3, goods: Array) -> void:
 	var n := U.node(self, pos)
-	U.text(n, "КАССА: коснись, чтобы купить", Vector3(0, 0.3 + goods.size() * 0.07, 0), 0.07)
+	U.part(n, "box", Vector3(0, 0.3 - goods.size() * 0.09, -0.08), Vector3(0.72, goods.size() * 0.18 + 0.08, 0.07), Color(0.16, 0.17, 0.2))
+	U.part(n, "box", Vector3(0, -0.45, -0.1), Vector3(0.12, 0.6, 0.08), Color(0.16, 0.17, 0.2))
+	U.text(n, "САМООБСЛУЖИВАНИЕ", Vector3(0, 0.3 + goods.size() * 0.07, 0), 0.07)
 	for i in range(goods.size()):
 		button(n, Vector3(0, 0.2 - i * 0.18 + 0.1, 0), Vector3(0.6, 0.15, 0.08), Color(0.15, 0.4, 0.7), "%s  %d ₽" % [goods[i][0], goods[i][1]], buy.bind(goods[i][2], goods[i][1], pos))
 
@@ -707,19 +703,68 @@ func open_box(item: Dictionary) -> void:
 func start_job() -> void:
 	if not job.is_empty():
 		return
-	var places := [Vector3(0, 0, -2), Vector3(-18, 0, -16), Vector3(18, 0, -16), Vector3(62, 0, 15), Vector3(-60, 0, -40), Vector3(80, 0, 44), Vector3(0, 0, 24)]
-	var goal: Vector3 = places[randi() % places.size()]
-	var start := Vector3(-58, 0.5, 7)
-	var p := U.node(self, start)
+	var index: int = randi() % world.drops.size()
+	var p := U.node(self, PICKUP + Vector3(0, 0.65, 0))
 	U.part(p, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
-	U.part(p, "box", Vector3(0, 0, 0), Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
+	U.part(p, "box", Vector3.ZERO, Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
 	var item := add_grab("parcel", p)
 	_release(item)
-	var beacon := U.node(self, goal)
-	U.part(beacon, "cyl", Vector3(0, 8, 0), Vector3(0.5, 16, 0.5), Color(0.2, 1, 0.4, 0.4), true)
-	var pay := 150 + int(start.distance_to(goal)) * 3
-	U.text(beacon, "ДОСТАВКА СЮДА: %d ₽" % pay, Vector3(0, 2.2, 0), 0.25).billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	job = {"item": item, "goal": goal, "beacon": beacon, "pay": pay}
+	var beacon := U.node(self, PICKUP + Vector3(0, 0, -0.6))
+	U.part(beacon, "cyl", Vector3(0, 10, 0), Vector3(0.35, 16, 0.35), Color(0.2, 1, 0.4, 0.4), true)
+	var pay: int = 150 + int(PICKUP.distance_to(world.drops[index]["point"])) * 3
+	var label := U.text(beacon, "ЗАБЕРИ ЗАКАЗ", Vector3(0, 2.4, 0), 0.2)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	job = {"item": item, "beacon": beacon, "label": label, "pay": pay, "drop": index, "picked": false, "handing": false}
+	FX.play(self, "coin", PICKUP + Vector3(0, 1, 0))
+
+func job_text() -> String:
+	if job.is_empty():
+		return "Свободный заказ есть!"
+	var d: Dictionary = world.drops[job["drop"]]
+	return "%s\nОплата: %d ₽\n%s" % [d["name"], job["pay"], "Неси к двери" if job["picked"] else "Забери в пункте выдачи"]
+
+func _update_job() -> void:
+	if job.is_empty() or job["handing"]:
+		return
+	var item: Dictionary = job["item"]
+	var d: Dictionary = world.drops[job["drop"]]
+	if not job["picked"] and item["hand"] != null:
+		job["picked"] = true
+		job["beacon"].position = d["point"]
+		job["label"].text = "%s: %d ₽" % [d["name"], job["pay"]]
+	var offset: Vector3 = item["node"].global_position - d["point"]
+	if job["picked"] and item["node"].visible and Vector2(offset.x, offset.z).length() < 1.8:
+		_hand_over(d)
+
+# обезьяна открывает дверь, забирает заказ и платит
+func _hand_over(d: Dictionary) -> void:
+	job["handing"] = true
+	var monkey: Node3D = d["monkey"]["root"]
+	monkey.visible = true
+	FX.play(self, "open", d["point"] + Vector3(0, 1, 0))
+	var thanks := U.text(d["root"], "Спасибо за заказ!", Vector3(0, 1.75, 0.6), 0.16)
+	var tween := create_tween()
+	tween.tween_property(d["hinge"], "rotation:y", -1.8, 0.6)
+	tween.tween_interval(0.5)
+	tween.tween_callback(_take_parcel)
+	tween.tween_interval(1.5)
+	tween.tween_property(d["hinge"], "rotation:y", 0.0, 0.6)
+	tween.tween_callback(func():
+		monkey.visible = false
+		thanks.queue_free()
+		job = {})
+
+func _take_parcel() -> void:
+	var item: Dictionary = job["item"]
+	if item["hand"] != null:
+		item["hand"]["held"] = null
+	grabs.erase(item)
+	backpack.erase(item)
+	item["node"].queue_free()
+	job["beacon"].queue_free()
+	money += job["pay"]
+	FX.play(self, "coin", player.camera.global_position)
+	_save()
 
 func _my_car(kind: String) -> void:
 	my_cars.append(kind)
@@ -786,17 +831,7 @@ func _economy(delta: float) -> void:
 			grabs.erase(item)
 			item["node"].queue_free()
 			FX.play(self, "drop", bin)
-	if not job.is_empty():
-		var item: Dictionary = job["item"]
-		var d: Vector3 = item["node"].global_position - job["goal"]
-		if item["hand"] == null and item["node"].visible and Vector2(d.x, d.z).length() < 2.5:
-			money += job["pay"]
-			FX.play(self, "coin", item["node"].global_position)
-			grabs.erase(item)
-			item["node"].queue_free()
-			job["beacon"].queue_free()
-			job = {}
-			_save()
+	_update_job()
 
 # сохраняются деньги, дом и машины
 func _save() -> void:
