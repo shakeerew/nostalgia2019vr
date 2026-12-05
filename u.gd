@@ -26,19 +26,32 @@ static func shape(kind: String) -> Mesh:
 			var s := SphereMesh.new()
 			s.radius = 0.5
 			s.height = 1.0
-			s.radial_segments = 14
-			s.rings = 7
+			s.radial_segments = 24
+			s.rings = 12
 			m = s
 		else:
 			var c := CylinderMesh.new()
 			c.top_radius = 0.0 if kind == "cone" else 0.5
 			c.bottom_radius = 0.5
 			c.height = 1.0
-			c.radial_segments = 12
+			c.radial_segments = 20
 			c.rings = 0
 			m = c
 		meshes[kind] = m
 	return meshes[kind]
+
+static func capsule(parent: Node, pos: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
+	var m := CapsuleMesh.new()
+	m.radius = radius
+	m.height = height
+	m.radial_segments = 20
+	m.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat(color)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
 
 static func part(parent: Node, kind: String, pos: Vector3, size: Vector3, color: Color, unshaded := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -82,8 +95,8 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 	var root := node(parent)
 	var skin := fur.lerp(Color(0.75, 0.6, 0.5), 0.45)
-	part(root, "ball", Vector3(0, -0.45, 0.1), Vector3(0.66, 0.62, 0.44), fur)
-	part(root, "ball", Vector3(0, -0.46, -0.08), Vector3(0.38, 0.42, 0.14), skin)
+	capsule(root, Vector3(0, -0.45, 0.08), 0.15, 0.56, fur)
+	part(root, "ball", Vector3(0, -0.28, 0.07), Vector3(0.48, 0.24, 0.27), fur)
 	var head := node(root)
 	var bits := [
 		part(head, "ball", Vector3(0, 0, 0.02), Vector3(0.36, 0.38, 0.34), fur),
@@ -102,7 +115,7 @@ static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 	else:
 		for side in [-1.0, 1.0]:
 			var arm := node(root, Vector3(side * 0.34, -0.3, 0.05))
-			part(arm, "ball", Vector3(side * 0.04, -0.28, 0), Vector3(0.18, 0.62, 0.18), fur)
-			part(arm, "ball", Vector3(side * 0.06, -0.6, -0.03), Vector3(0.2, 0.15, 0.22), skin)
+			capsule(arm, Vector3(side * 0.03, -0.26, 0), 0.055, 0.58, fur)
+			part(arm, "ball", Vector3(side * 0.06, -0.6, -0.03), Vector3(0.12, 0.11, 0.14), skin)
 			arms.append(arm)
 	return {"root": root, "head": head, "arms": arms}

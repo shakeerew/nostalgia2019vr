@@ -1,6 +1,7 @@
 extends CharacterBody3D
 # Передвижение руками с инерцией и руки с тремя пальцами.
 const U = preload("res://u.gd")
+const FX = preload("res://fx.gd")
 const GRAVITY := 8.0
 const MAX_SPEED := 9.5
 const BOOST := 1.35
@@ -16,6 +17,7 @@ var history: Array = []
 var was_touching := false
 var frozen := false
 var turned := false
+var driving := false
 
 func _ready() -> void:
 	position = SPAWN
@@ -56,6 +58,7 @@ func _ready() -> void:
 		var middle := _finger(model, Vector3(side * 0.028, 0, -0.045), 0.0)
 		var thumb := _finger(model, Vector3(-side * 0.055, -0.01, 0.02), side * 0.8)
 		var arm := U.part(get_parent_node_3d(), "cyl", Vector3.ZERO, Vector3.ONE, fur)
+		arm.mesh = U.shape("cyl")
 		hands.append({"side": side, "grip": grip, "aim": aim, "model": model, "arm": arm,
 			"fingers": [thumb, index, middle], "curl": [0.0, 0.0, 0.0],
 			"touch": false, "anchor": Vector3.ZERO, "normal": Vector3.UP,
@@ -117,6 +120,7 @@ func _physics_process(delta: float) -> void:
 				move += h["anchor"] - p
 				count += 1
 				buzz(h, 0.3, 0.04)
+				FX.play(get_parent_node_3d(), "step", h["anchor"], -8.0)
 	if count > 0:
 		velocity = (move / count / delta).limit_length(MAX_SPEED)
 		move_and_slide()
@@ -171,7 +175,8 @@ func _process(delta: float) -> void:
 		var pos: Vector3 = h["anchor"] if h["touch"] else grip.global_position
 		var model: Node3D = h["model"]
 		model.global_position = pos
-		model.global_basis = h["aim"].global_basis.orthonormalized()
+		var s: float = h["side"]
+		model.global_basis = grip.global_basis.orthonormalized() * Basis(Vector3(0, 0, s), Vector3(s, 0, 0), Vector3(0, 1, 0))
 		var thumb_on := grip.is_button_pressed("by_button") or grip.is_button_pressed("ax_button")
 		var want := [1.0 if thumb_on else 0.0, grip.get_float("trigger"), grip.get_float("grip")]
 		for i in range(3):
@@ -184,4 +189,4 @@ func _process(delta: float) -> void:
 		if dir.length() > 0.05:
 			var y := dir.normalized()
 			var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
-			h["arm"].global_transform = Transform3D(Basis(x * 0.12, dir, x.cross(y) * 0.12), shoulder + dir * 0.5)
+			h["arm"].global_transform = Transform3D(Basis(x * 0.085, dir, x.cross(y) * 0.085), shoulder + dir * 0.5)

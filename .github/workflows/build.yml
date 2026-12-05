@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/godot" --headless --import || true
           timeout 300 "$RUNNER_TEMP/godot" --headless --xr-mode off --script res://test.gd 2>&1 | tee check.log
           grep -q "TEST DONE" check.log
-          ! grep -E "SCRIPT ERROR|Parse Error" check.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Assertion" check.log
       - name: Screenshots
         continue-on-error: true
         run: |

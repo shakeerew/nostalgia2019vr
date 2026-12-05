@@ -2,6 +2,9 @@ extends Node3D
 # Всё интерактивное: кнопки, дверь, телевизор, подарки, шлемы, телефон, тир.
 const U = preload("res://u.gd")
 const Player = preload("res://player.gd")
+const FX = preload("res://fx.gd")
+const NAMES := {"banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
+const LIBRARY := {"q1": ["banana", "bubbles"], "q2": ["banana", "shooter", "bubbles"], "q3": ["banana", "shooter", "boxing", "bubbles", "snow"]}
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
 var world: Node3D
@@ -37,27 +40,43 @@ var game_things: Array = []
 var game_label: Label3D
 var game_item: Dictionary = {}
 var score := 0
+var headset := ""
+var boot := 0.0
+var return_pos := Vector3.ZERO
+var back_was := false
+var menu_nodes: Array = []
+var money := 500
+var wallet: Label3D
+var backpack: Array = []
+var job: Dictionary = {}
+var drive: Node3D
+var my_cars: Array = []
+var has_house := false
 
 func _ready() -> void:
 	_door()
 	_tv()
 	_gifts()
 	_phone()
-	_headset("q2", "Meta Quest 2\nТир: стреляй триггером", Vector3(16, 1.05, -34), Color(0.92, 0.92, 0.94))
-	_headset("q3", "Meta Quest 3\nБокс: бей кубики", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
+	_headset("q2", "Meta Quest 2 (витрина)", Vector3(16, 1.05, -34), Color(0.92, 0.92, 0.94))
+	_headset("q3", "Meta Quest 3 (витрина)", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
 	_range()
+	_shops()
+	_load()
+	wallet = U.text(self, "", Vector3.ZERO, 0.035, Color(0.5, 1, 0.5))
+	wallet.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 # ---------- общие элементы ----------
-func button(parent: Node, pos: Vector3, size: Vector3, color: Color, label: String, action: Callable) -> Node3D:
+func button(parent: Node, pos: Vector3, size: Vector3, color: Color, label: String, action: Callable, vr := false) -> Node3D:
 	var b := U.node(parent, pos)
 	U.part(b, "box", Vector3.ZERO, size, color)
 	if label != "":
 		U.text(b, label, Vector3(0, 0, size.z / 2 + 0.002), minf(size.y * 0.4, 0.05))
-	buttons.append({"node": b, "half": size / 2 + Vector3(0.012, 0.012, 0.025), "action": action, "inside": [false, false], "wait": 0.0})
+	buttons.append({"node": b, "half": size / 2 + Vector3(0.012, 0.012, 0.025), "action": action, "inside": [false, false], "wait": 0.0, "vr": vr})
 	return b
 
 func add_grab(kind: String, node: Node3D, radius := 0.3) -> Dictionary:
-	var g := {"kind": kind, "node": node, "radius": radius, "home": node.transform, "hand": null}
+	var g := {"kind": kind, "node": node, "radius": radius, "hand": null, "fall": false, "vel": Vector3.ZERO, "last": node.position}
 	grabs.append(g)
 	return g
 
@@ -92,7 +111,6 @@ func _tv() -> void:
 	panel.rotation_degrees.y = -90
 	button(panel, Vector3(-0.35, 0, 0), Vector3(0.28, 0.16, 0.08), Color(0.7, 0.15, 0.15), "Вкл", tv_power)
 	button(panel, Vector3(0, 0, 0), Vector3(0.28, 0.16, 0.08), Color(0.2, 0.3, 0.6), "Канал", tv_next)
-	button(panel, Vector3(0.35, 0, 0), Vector3(0.28, 0.16, 0.08), Color(0.8, 0.1, 0.1), "YouTube", open_youtube)
 
 func tv_power() -> void:
 	tv_on = not tv_on
@@ -100,9 +118,6 @@ func tv_power() -> void:
 
 func tv_next() -> void:
 	tv_channel = (tv_channel + 1) % VIDEO_CHANNELS.size()
-
-func open_youtube() -> void:
-	OS.shell_open("https://www.youtube.com")
 
 func _animate(bits: Array, channel: int, w: float, h: float) -> void:
 	for i in range(bits.size()):
@@ -132,6 +147,7 @@ func _gifts() -> void:
 
 func open_gift(item: Dictionary) -> void:
 	var p: Vector3 = item["node"].position
+	FX.play(self, "open", p)
 	grabs.erase(item)
 	var box: Node3D = item["node"]
 	var tween := create_tween()
@@ -161,78 +177,121 @@ func _headset(kind: String, title: String, pos: Vector3, color: Color) -> void:
 	U.text(n, title, Vector3(0, 0.22, 0), 0.05)
 	add_grab(kind, n)
 
-# ---------- мини-игры в шлемах ----------
+# ---------- VR: загрузка, меню, игры ----------
 func start_game(item: Dictionary) -> void:
-	game = item["kind"]
+	headset = item["kind"]
+	game = "boot"
+	boot = 0.0
 	game_item = item
 	item["node"].visible = false
-	score = 0
 	player.reset_motion()
 	player.frozen = true
+	# уносим игрока высоко вверх, чтобы город не мешал
+	return_pos = player.global_position
+	player.global_position += Vector3(0, 150, 0)
 	game_root = U.node(self)
-	var head := player.camera.global_position
-	game_root.position = head
+	game_root.global_position = player.camera.global_position
 	game_root.rotation.y = player.camera.global_rotation.y
-	var dome := U.part(game_root, "ball", Vector3.ZERO, Vector3.ONE * 8, Color(0.05, 0.03, 0.16), true)
+	var dome := U.part(game_root, "ball", Vector3.ZERO, Vector3.ONE * 9, Color(0.05, 0.03, 0.16), true)
 	var m: StandardMaterial3D = dome.material_override.duplicate()
 	m.cull_mode = BaseMaterial3D.CULL_FRONT
 	dome.material_override = m
-	for i in range(40):
+	for i in range(60):
 		var a := i * 2.4
-		U.part(game_root, "box", Vector3(cos(a) * 3, fmod(i * 0.37, 3.0) - 1, sin(a) * 3), Vector3.ONE * 0.025, Color.WHITE, true)
-	game_label = U.text(game_root, "", Vector3(0, 0.45, -1.6), 0.11)
+		U.part(game_root, "box", Vector3(cos(a) * 3.5, fmod(i * 0.37, 3.5) - 1.2, sin(a) * 3.5), Vector3.ONE * 0.025, Color.WHITE, true)
+	game_label = U.text(game_root, "", Vector3(0, 0.4, -1.4), 0.1)
+	FX.play(self, "boot", game_root.global_position)
+
+func _clear_game() -> void:
+	for n in menu_nodes + game_things:
+		if is_instance_valid(n):
+			game_root.remove_child(n)
+			n.queue_free()
+	menu_nodes.clear()
 	game_things.clear()
+
+func show_menu() -> void:
+	_clear_game()
+	game = "menu"
+	game_label.text = "МЕНЮ\nКоснись игры рукой. B или Y: снять шлем"
+	var list: Array = LIBRARY[headset]
+	for i in range(list.size()):
+		var pos := Vector3(-0.18 + (i % 3) * 0.18, 0.02 - (i / 3) * 0.16, -0.45)
+		menu_nodes.append(button(game_root, pos, Vector3(0.16, 0.13, 0.03), Color.from_hsv(i * 0.17, 0.65, 0.8), NAMES[list[i]], play_game.bind(list[i]), true))
+
+func play_game(kind: String) -> void:
+	_clear_game()
+	game = kind
+	score = 0
+	var colors := {"banana": Color(1, 0.85, 0.1), "shooter": Color(1, 0.2, 0.25), "boxing": Color(0.15, 0.8, 1), "bubbles": Color(0.5, 0.9, 1, 0.55), "snow": Color.WHITE}
 	for i in range(5):
-		var t: MeshInstance3D
-		if game == "q1":
-			t = U.part(game_root, "ball", Vector3.ZERO, Vector3(0.08, 0.2, 0.08), Color(1, 0.85, 0.1), true)
-		elif game == "q2":
-			t = U.part(game_root, "ball", Vector3.ZERO, Vector3.ONE * 0.22, Color(1, 0.2, 0.25), true)
-		else:
-			t = U.part(game_root, "box", Vector3.ZERO, Vector3.ONE * 0.17, Color(0.15, 0.8, 1), true)
+		var size := Vector3.ONE * (0.22 if kind == "shooter" else 0.13)
+		if kind == "banana":
+			size = Vector3(0.07, 0.19, 0.07)
+		var t := U.part(game_root, "box" if kind == "boxing" else "ball", Vector3.ZERO, size, colors[kind], true)
 		game_things.append(t)
 		_respawn(t)
 	_score(0)
 
 func _respawn(t: Node3D) -> void:
-	if game == "q1":
+	if game == "banana" or game == "snow":
 		t.position = Vector3(randf_range(-0.5, 0.5), randf_range(0.4, 1.3), randf_range(-0.55, -0.3))
-	elif game == "q2":
+	elif game == "shooter":
 		t.position = Vector3(randf_range(-1.4, 1.4), randf_range(-0.5, 0.8), randf_range(-3.0, -2.0))
+	elif game == "bubbles":
+		t.position = Vector3(randf_range(-0.5, 0.5), randf_range(-1.4, -0.7), randf_range(-0.55, -0.3))
 	else:
 		t.position = Vector3(randf_range(-0.45, 0.45), randf_range(-0.45, 0.05), randf_range(-4.0, -1.5))
 
 func _score(add: int) -> void:
 	score += add
-	var names := {"q1": "ЛОВИ БАНАНЫ", "q2": "ТИР: жми триггер", "q3": "БОКС: бей кубики"}
-	game_label.text = "%s\nСчёт: %d\nB или Y: снять шлем" % [names[game], score]
+	game_label.text = "%s\nСчёт: %d\nB или Y: в меню" % [NAMES[game], score]
 
 func stop_game() -> void:
+	_clear_game()
 	game = ""
 	game_root.queue_free()
-	game_things.clear()
 	game_item["node"].visible = true
-	game_item["node"].transform = game_item["home"]
+	_release(game_item)
+	player.global_position = return_pos
 	player.frozen = false
 	player.reset_motion()
 
 func _play(delta: float) -> void:
+	var back := h_exit()
+	var pressed := back and not back_was
+	back_was = back
+	if game == "boot":
+		boot += delta
+		game_label.text = "∞ Meta\n" + "■".repeat(mini(int(boot * 5), 10))
+		game_label.modulate.a = clampf(boot, 0.0, 1.0)
+		if boot > 2.2:
+			show_menu()
+		return
+	if pressed:
+		if game == "menu":
+			stop_game()
+		else:
+			show_menu()
+		return
 	for t in game_things:
-		if game == "q1":
+		if game == "banana":
 			t.position.y -= 0.45 * delta
-		elif game == "q3":
+		elif game == "snow":
+			t.position.y -= 0.8 * delta
+		elif game == "bubbles":
+			t.position.y += 0.35 * delta
+		elif game == "boxing":
 			t.position.z += 1.1 * delta
 			t.rotate_y(delta * 2)
 		for h in player.hands:
-			if game != "q2" and t.global_position.distance_to(h["grip"].global_position) < 0.16:
+			if game != "shooter" and t.global_position.distance_to(player.fingertip(h)) < 0.13:
 				player.buzz(h, 0.7, 0.08)
+				FX.play(self, "coin", t.global_position, -8.0)
 				_score(1)
 				_respawn(t)
-		if t.position.y < -1.0 or t.position.z > 0.3:
+		if t.position.y < -1.5 or t.position.y > 1.5 or t.position.z > 0.3:
 			_respawn(t)
-		if h_exit():
-			stop_game()
-			return
 
 func h_exit() -> bool:
 	for h in player.hands:
@@ -262,15 +321,16 @@ func shoot(h: Dictionary) -> void:
 	var from := aim.global_position
 	var dir := -aim.global_basis.z.normalized()
 	player.buzz(h, 0.9, 0.07)
+	FX.play(self, "shot", from, -6.0)
 	var beam := U.part(self, "box", Vector3.ZERO, Vector3.ONE, Color(0.3, 0.9, 1), true)
 	var x := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
 	beam.global_transform = Transform3D(Basis(x * 0.012, x.cross(dir) * 0.012, -dir * 6), from + dir * 3)
 	get_tree().create_timer(0.07).timeout.connect(beam.queue_free)
-	var list: Array = game_things if game == "q2" else targets
+	var list: Array = game_things if game == "shooter" else targets
 	for t in list:
 		var along: float = (t.global_position - from).dot(dir)
 		if along > 0 and (from + dir * along).distance_to(t.global_position) < 0.3 and t.visible:
-			if game == "q2":
+			if game == "shooter":
 				_score(1)
 				_respawn(t)
 			else:
@@ -324,7 +384,6 @@ func show_app(app: String) -> void:
 		var apps := [["Камера", "camera"], ["Фото", "photos"], ["Игра", "game"], ["Видео", "video"]]
 		for i in range(4):
 			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.06 - (i / 2) * 0.09, 0.004), Vector2(0.082, 0.072), Color.from_hsv(i * 0.23, 0.65, 0.75), apps[i][0], show_app.bind(apps[i][1]))
-		_key(Vector3(0, -0.12, 0.004), Vector2(0.176, 0.05), Color(0.8, 0.08, 0.08), "YouTube", open_youtube)
 		return
 	_key(Vector3(-0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.35, 0.35, 0.4), "Назад", show_app.bind("menu"))
 	if app == "camera":
@@ -368,30 +427,64 @@ func take_photo() -> void:
 		show_app.call_deferred("photos")
 
 # ---------- обработка рук ----------
+func _behind(pos: Vector3) -> bool:
+	var local := player.camera.to_local(pos)
+	return local.z > 0.02 and local.y < 0.15 and local.length() < 0.6
+
+func _release(item: Dictionary) -> void:
+	item["hand"] = null
+	item["fall"] = true
+	item["vel"] = Vector3.ZERO
+
 func _grab_input(h: Dictionary) -> void:
 	var grip: XRController3D = h["grip"]
 	var down := grip.get_float("grip") > 0.6
 	var trigger := grip.get_float("trigger") > 0.6
 	if down and not h["grip_down"] and h["held"] == null and game == "":
+		var found = null
+		var best := 99.0
 		for item in grabs:
-			if item["hand"] == null and grip.global_position.distance_to(item["node"].global_position) < item["radius"]:
-				if item["kind"] == "gift":
-					open_gift(item)
-				else:
-					item["hand"] = h
-					h["held"] = item
-				player.buzz(h)
-				break
+			var d := grip.global_position.distance_to(item["node"].global_position)
+			if item["hand"] == null and item["node"].visible and d < item["radius"] and d < best:
+				found = item
+				best = d
+		if found == null and not backpack.is_empty() and _behind(grip.global_position):
+			found = backpack.pop_back()
+			found["node"].visible = true
+		if found != null:
+			if found["kind"] == "gift":
+				open_gift(found)
+			else:
+				found["hand"] = h
+				found["fall"] = false
+				h["held"] = found
+			FX.play(self, "grab", grip.global_position)
+			player.buzz(h)
 	elif not down and h["held"] != null:
 		var item: Dictionary = h["held"]
-		item["hand"] = null
 		h["held"] = null
-		item["node"].transform = item["home"]
+		if item["kind"] != "gun" and _behind(grip.global_position):
+			store(item)
+		else:
+			var throw: Vector3 = item["vel"]
+			_release(item)
+			item["vel"] = throw.limit_length(6.0)
 	if trigger and not h["trigger_down"]:
-		if game == "q2" or (h["held"] != null and h["held"]["kind"] == "gun"):
+		var held = h["held"]
+		if game == "shooter" or (held != null and held["kind"] == "gun"):
 			shoot(h)
+		elif held != null and held["kind"] == "box":
+			open_box(held)
 	h["grip_down"] = down
 	h["trigger_down"] = trigger
+
+func store(item: Dictionary) -> void:
+	item["hand"] = null
+	item["fall"] = false
+	item["node"].visible = false
+	item["node"].position = Vector3(0, -80, 0)
+	backpack.append(item)
+	FX.play(self, "open", player.camera.global_position, -6.0)
 
 func _hold(delta: float) -> void:
 	var head := player.camera.global_position
@@ -403,21 +496,58 @@ func _hold(delta: float) -> void:
 		var pos: Vector3 = h["grip"].global_position
 		if item["kind"] == "gun":
 			node.global_transform = Transform3D(h["aim"].global_basis.orthonormalized(), pos)
-		elif item["kind"] == "phone":
+		elif item["kind"] in ["phone", "spare_phone"]:
 			node.global_position = pos + Vector3(0, 0.2, 0)
 			if head.distance_to(node.global_position) > 0.05:
 				node.look_at(head, Vector3.UP, true)
 		else:
-			node.global_position = pos
+			node.global_transform = Transform3D(h["aim"].global_basis.orthonormalized(), pos)
 			if item["kind"] == "spinner":
-				node.rotate_y(delta * 14)
-			elif item["kind"].begins_with("q") and pos.distance_to(head) < 0.25 and game == "":
+				node.rotate_object_local(Vector3.UP, fmod(clock * 14, TAU))
+		item["vel"] = (node.position - item["last"]) / maxf(delta, 0.001)
+		item["last"] = node.position
+		if game == "" and pos.distance_to(head) < 0.25:
+			if item["kind"] in LIBRARY:
 				item["hand"] = null
 				h["held"] = null
 				start_game(item)
+			elif item["kind"] == "food":
+				FX.play(self, "eat", head)
+				h["held"] = null
+				grabs.erase(item)
+				node.queue_free()
+
+# простое падение брошенных предметов
+func _fall(delta: float) -> void:
+	for item in grabs:
+		if not item["fall"]:
+			continue
+		var node: Node3D = item["node"]
+		item["vel"] += Vector3(0, -8.0 * delta, 0)
+		var from := node.global_position
+		var half := 0.2 if item["kind"] == "phone" else 0.1
+		var to: Vector3 = from + item["vel"] * delta
+		var q := PhysicsRayQueryParameters3D.create(from, to + (to - from).normalized() * half, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			if hit.normal.y > 0.6:
+				node.global_position = hit.position + Vector3(0, half, 0)
+				node.rotation = Vector3(0, node.rotation.y, 0)
+				item["fall"] = false
+				FX.play(self, "drop", node.global_position, -10.0)
+			else:
+				item["vel"] = Vector3(0, minf(item["vel"].y, 0.0), 0)
+		else:
+			node.global_position = to
+		if node.global_position.y < -3:
+			node.global_position.y = 1.0
+			item["vel"] = Vector3.ZERO
 
 func _touch_buttons(delta: float) -> void:
 	for b in buttons.duplicate():
+		if not is_instance_valid(b["node"]):
+			buttons.erase(b)
+			continue
 		var node: Node3D = b["node"]
 		b["wait"] = maxf(b["wait"] - delta, 0.0)
 		for i in range(2):
@@ -425,11 +555,12 @@ func _touch_buttons(delta: float) -> void:
 			var local := node.to_local(player.fingertip(h))
 			var half: Vector3 = b["half"]
 			var held_phone: bool = h["held"] != null and h["held"]["kind"] == "phone"
-			var inside := absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z and not held_phone
-			if inside and not b["inside"][i] and b["wait"] == 0.0 and game == "":
+			var inside := absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z and not held_phone and b["vr"] == (game != "")
+			if inside and not b["inside"][i] and b["wait"] == 0.0:
 				b["wait"] = 0.5
 				b["inside"][i] = true
 				player.buzz(h)
+				FX.play(self, "click", node.global_position)
 				b["action"].call()
 				return
 			b["inside"][i] = inside
@@ -439,6 +570,8 @@ func _process(delta: float) -> void:
 	for h in player.hands:
 		_grab_input(h)
 	_hold(delta)
+	_fall(delta)
+	_economy(delta)
 	_touch_buttons(delta)
 	if tv_on:
 		tv_title.text = VIDEO_CHANNELS[tv_channel]
@@ -455,3 +588,203 @@ func _process(delta: float) -> void:
 			phone_cam.cull_mask = 0xFFFFF & ~2
 	if game != "":
 		_play(delta)
+
+# ---------- магазины, деньги, работа, машины, дом ----------
+func _shops() -> void:
+	_stand(Vector3(-15, 1.0, -22), [["Бургер", 100, "burger"], ["Картошка", 70, "fries"]])
+	_stand(Vector3(13, 1.0, -22), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
+	_stand(Vector3(-18, 1.0, 7), [["Бластер", 300, "gun"]])
+	_stand(Vector3(22, 1.0, 7), [["Телефон", 800, "phone"]])
+	_stand(Vector3(-18, 1.0, 21), [["Спиннер", 150, "spinner"]])
+	_stand(Vector3(22, 1.0, 21), [["Мандарин", 40, "fruit"]])
+	_stand(Vector3(59, 1.0, 8), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
+	_stand(Vector3(-59, 1.0, 23), [["Новый дом", 5000, "house"]])
+	var desk := U.node(self, Vector3(-59, 1.0, 7))
+	button(desk, Vector3.ZERO, Vector3(0.5, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Взять заказ", start_job)
+	U.text(desk, "Отнеси посылку к зелёному столбу\nи положи там", Vector3(0, 0.4, 0), 0.09)
+	var bin := U.node(self, Vector3(14.5, 0.4, -20))
+	U.part(bin, "cyl", Vector3.ZERO, Vector3(0.7, 0.8, 0.7), Color(0.2, 0.35, 0.3))
+	U.text(bin, "Мусорка для коробок", Vector3(0, 0.65, 0), 0.09)
+	set_meta("bin", bin.position)
+
+func _stand(pos: Vector3, goods: Array) -> void:
+	var n := U.node(self, pos)
+	U.text(n, "КАССА: коснись, чтобы купить", Vector3(0, 0.3 + goods.size() * 0.07, 0), 0.07)
+	for i in range(goods.size()):
+		button(n, Vector3(0, 0.2 - i * 0.18 + 0.1, 0), Vector3(0.6, 0.15, 0.08), Color(0.15, 0.4, 0.7), "%s  %d ₽" % [goods[i][0], goods[i][1]], buy.bind(goods[i][2], goods[i][1], pos))
+
+func buy(what: String, price: int, at: Vector3) -> void:
+	if money < price or (what == "house" and has_house) or (what.begins_with("car") and what in my_cars):
+		FX.play(self, "no", at)
+		return
+	money -= price
+	FX.play(self, "coin", at)
+	var spot := at + Vector3(0.7, 0.1, 0.3)
+	if what in LIBRARY:
+		_box(what, spot)
+	elif what == "house":
+		_unlock_house()
+	elif what.begins_with("car"):
+		_my_car(what)
+	elif what == "gun":
+		var gun := U.node(self, spot)
+		U.part(gun, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(0.2, 0.8, 0.3))
+		U.part(gun, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
+		_release(add_grab("gun", gun))
+	elif what == "phone":
+		var p := U.node(self, spot + Vector3(0, 0.2, 0))
+		U.part(p, "box", Vector3.ZERO, Vector3(0.2, 0.4, 0.03), Color(0.7, 0.2, 0.5))
+		U.part(p, "box", Vector3(0, 0, 0.017), Vector3(0.18, 0.36, 0.003), Color(0.2, 0.5, 0.8), true)
+		_release(add_grab("spare_phone", p))
+	elif what == "spinner":
+		var s := U.node(self, spot)
+		for i in range(3):
+			U.part(s, "ball", Vector3(cos(i * TAU / 3) * 0.09, 0, sin(i * TAU / 3) * 0.09), Vector3(0.12, 0.04, 0.12), Color(1, 0.3, 0.6))
+		_release(add_grab("spinner", s))
+	else:
+		var f := U.node(self, spot)
+		if what == "burger":
+			for k in range(3):
+				U.part(f, "ball" if k != 1 else "cyl", Vector3(0, (k - 1) * 0.04, 0), Vector3(0.17, 0.07 if k != 1 else 0.03, 0.17), Color(0.85, 0.55, 0.2) if k != 1 else Color(0.4, 0.2, 0.1))
+		elif what == "fries":
+			U.part(f, "box", Vector3.ZERO, Vector3(0.11, 0.1, 0.07), Color(0.8, 0.1, 0.1))
+			for k in range(6):
+				U.part(f, "box", Vector3(-0.04 + k * 0.016, 0.08, 0), Vector3(0.012, 0.1, 0.012), Color(1, 0.82, 0.2))
+		else:
+			U.part(f, "ball", Vector3.ZERO, Vector3.ONE * 0.11, Color(1, 0.55, 0.05))
+		_release(add_grab("food", f))
+	_save()
+
+func _box(content: String, pos: Vector3) -> void:
+	var n := U.node(self, pos)
+	U.part(n, "box", Vector3.ZERO, Vector3(0.34, 0.2, 0.26), Color(0.95, 0.95, 0.97))
+	var lid := U.node(n, Vector3(0, 0.1, -0.13))
+	U.part(lid, "box", Vector3(0, 0.015, 0.13), Vector3(0.35, 0.03, 0.27), Color(0.2, 0.4, 0.9))
+	var names := {"q1": "Oculus Quest 1", "q2": "Meta Quest 2", "q3": "Meta Quest 3"}
+	U.text(n, names[content] + "\nдержи и жми триггер", Vector3(0, 0, 0.135), 0.032, Color.BLACK)
+	var item := add_grab("box", n)
+	item["content"] = content
+	item["lid"] = lid
+	_release(item)
+
+func open_box(item: Dictionary) -> void:
+	if item["content"] == "":
+		return
+	var kind: String = item["content"]
+	item["content"] = ""
+	var tween := create_tween()
+	tween.tween_property(item["lid"], "rotation:x", -2.0, 0.5).set_trans(Tween.TRANS_BACK)
+	var pos: Vector3 = item["node"].global_position + Vector3(0, 0.3, 0)
+	FX.play(self, "open", pos)
+	_headset(kind, {"q1": "Quest 1", "q2": "Quest 2", "q3": "Quest 3"}[kind], pos, Color(0.12, 0.12, 0.14) if kind == "q1" else Color(0.9, 0.9, 0.93))
+
+func start_job() -> void:
+	if not job.is_empty():
+		return
+	var places := [Vector3(0, 0, -2), Vector3(-18, 0, -16), Vector3(18, 0, -16), Vector3(62, 0, 15), Vector3(-60, 0, -40), Vector3(80, 0, 44), Vector3(0, 0, 24)]
+	var goal: Vector3 = places[randi() % places.size()]
+	var start := Vector3(-58, 0.5, 7)
+	var p := U.node(self, start)
+	U.part(p, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
+	U.part(p, "box", Vector3(0, 0, 0), Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
+	var item := add_grab("parcel", p)
+	_release(item)
+	var beacon := U.node(self, goal)
+	U.part(beacon, "cyl", Vector3(0, 8, 0), Vector3(0.5, 16, 0.5), Color(0.2, 1, 0.4, 0.4), true)
+	var pay := 150 + int(start.distance_to(goal)) * 3
+	U.text(beacon, "ДОСТАВКА СЮДА: %d ₽" % pay, Vector3(0, 2.2, 0), 0.25).billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	job = {"item": item, "goal": goal, "beacon": beacon, "pay": pay}
+
+func _my_car(kind: String) -> void:
+	my_cars.append(kind)
+	var car := U.node(self, Vector3(54 if kind == "car_red" else 70, 0, 15))
+	car.rotation.y = PI / 2
+	var c := Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85)
+	U.part(car, "box", Vector3(0, 0.45, 0), Vector3(1.7, 0.4, 3.4), c)
+	U.part(car, "box", Vector3(0, 0.8, -1.2), Vector3(1.6, 0.3, 0.9), c.lightened(0.1))
+	U.part(car, "box", Vector3(0, 0.8, 1.4), Vector3(1.6, 0.3, 0.5), c)
+	for x in [-0.86, 0.86]:
+		for z in [-1.1, 1.1]:
+			U.part(car, "cyl", Vector3(x, 0.34, z), Vector3(0.66, 0.24, 0.66), Color(0.08, 0.08, 0.09)).rotation.z = PI / 2
+	button(car, Vector3(0.93, 0.95, 0), Vector3(0.3, 0.2, 0.06), Color(0.2, 0.7, 0.3), "", enter_car.bind(car)).rotation.y = PI / 2
+	button(car, Vector3(0, 0.95, -0.55), Vector3(0.24, 0.12, 0.05), Color(0.9, 0.5, 0.1), "Выйти", exit_car)
+	U.text(car, "Моя машина: кнопка на двери", Vector3(0, 1.8, 0), 0.12).billboard = BaseMaterial3D.BILLBOARD_ENABLED
+
+func enter_car(car: Node3D) -> void:
+	if drive != null:
+		return
+	drive = car
+	player.reset_motion()
+	player.frozen = true
+	FX.loop(car, "engine", Vector3.ZERO, -14.0).name = "Engine"
+	_seat()
+
+func _seat() -> void:
+	var seat := drive.to_global(Vector3(0, 1.4, 0.2))
+	player.global_position += seat - player.camera.global_position
+
+func exit_car() -> void:
+	if drive == null:
+		return
+	var engine := drive.get_node_or_null("Engine")
+	if engine:
+		engine.queue_free()
+	player.global_position = drive.to_global(Vector3(1.8, 0.5, 0))
+	drive = null
+	player.frozen = false
+	player.reset_motion()
+
+func _unlock_house() -> void:
+	has_house = true
+	if is_instance_valid(world.house_lock):
+		world.house_lock.queue_free()
+
+func _economy(delta: float) -> void:
+	var left: Node3D = player.hands[0]["model"]
+	wallet.global_position = left.global_position + Vector3(0, 0.11, 0)
+	wallet.text = "%d ₽\nрюкзак: %d" % [money, backpack.size()]
+	if drive != null:
+		var stick: Vector2 = player.hands[1]["grip"].get_vector2("primary")
+		var forward := -drive.global_basis.z
+		var move := forward * stick.y * 9.0 * delta
+		if absf(stick.y) > 0.15:
+			drive.rotate_y(-stick.x * signf(stick.y) * 1.4 * delta)
+			var from := drive.global_position + Vector3(0, 0.6, 0)
+			var q := PhysicsRayQueryParameters3D.create(from, from + forward * signf(stick.y) * 2.1, 1)
+			if not get_world_3d().direct_space_state.intersect_ray(q):
+				drive.position += move
+		_seat()
+	var bin: Vector3 = get_meta("bin")
+	for item in grabs.duplicate():
+		if item["kind"] == "box" and item["hand"] == null and item["node"].global_position.distance_to(bin) < 0.8:
+			grabs.erase(item)
+			item["node"].queue_free()
+			FX.play(self, "drop", bin)
+	if not job.is_empty():
+		var item: Dictionary = job["item"]
+		var d: Vector3 = item["node"].global_position - job["goal"]
+		if item["hand"] == null and item["node"].visible and Vector2(d.x, d.z).length() < 2.5:
+			money += job["pay"]
+			FX.play(self, "coin", item["node"].global_position)
+			grabs.erase(item)
+			item["node"].queue_free()
+			job["beacon"].queue_free()
+			job = {}
+			_save()
+
+# сохраняются деньги, дом и машины
+func _save() -> void:
+	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"money": money, "house": has_house, "cars": my_cars}))
+
+func _load() -> void:
+	if not FileAccess.file_exists("user://save.json"):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	if data is Dictionary:
+		money = int(data.get("money", 500))
+		if data.get("house", false):
+			_unlock_house()
+		for c in data.get("cars", []):
+			_my_car(c)

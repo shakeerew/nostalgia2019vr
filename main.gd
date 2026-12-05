@@ -3,6 +3,7 @@ extends Node3D
 const U = preload("res://u.gd")
 const Player = preload("res://player.gd")
 const Items = preload("res://items.gd")
+const FX = preload("res://fx.gd")
 const DAY_LENGTH := 300.0
 const SNOW := 800
 
@@ -13,6 +14,7 @@ var indoor: Array = []
 var doors: Array = []
 var npcs: Array = []
 var cars: Array = []
+var sellers: Array = []
 var env: Environment
 var sun: DirectionalLight3D
 var sky_body: MeshInstance3D
@@ -43,20 +45,26 @@ func _ready() -> void:
 	items.player = player
 	add_child(items)
 	_npcs()
+	_sellers()
 	_cars()
 	_snow()
+	FX.loop(self, "wind", Vector3(0, 6, -8), -22.0)
+	FX.loop(self, "music", Vector3(18, 3, -27), -8.0)
+	FX.loop(self, "music", Vector3(-3.5, 1.5, 4.5), -16.0)
 
 # ---------- статичная геометрия ----------
-func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := false, lit := false) -> void:
-	var key := kind + ("_glow" if lit else "")
+func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := false, lit := false, tex := "") -> void:
+	if tex == "" and kind == "box" and not lit and minf(size.x, size.z) < 0.3 and size.y > 1.0:
+		tex = "plaster"
+	var key := kind + ":" + ("glow" if lit else tex)
 	if not batches.has(key):
 		batches[key] = []
 	batches[key].append([Transform3D(Basis.from_scale(size), pos), color])
 	if collide:
 		U.solid(self, pos, size)
 
-func wall(pos: Vector3, size: Vector3, color: Color) -> void:
-	st("box", pos, size, color, true)
+func wall(pos: Vector3, size: Vector3, color: Color, tex := "plaster") -> void:
+	st("box", pos, size, color, true, false, tex)
 
 func _flush_batches() -> void:
 	var plain := StandardMaterial3D.new()
@@ -67,14 +75,25 @@ func _flush_batches() -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = U.shape(key.trim_suffix("_glow"))
+		var parts: PackedStringArray = key.split(":")
+		mm.mesh = U.shape(parts[0])
 		mm.instance_count = list.size()
 		for i in range(list.size()):
 			mm.set_instance_transform(i, list[i][0])
 			mm.set_instance_color(i, list[i][1])
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		mi.material_override = glow if key.ends_with("_glow") else plain
+		if parts[1] == "glow":
+			mi.material_override = glow
+		elif parts[1] != "":
+			var m: StandardMaterial3D = plain.duplicate()
+			m.albedo_texture = FX.texture(parts[1])
+			m.uv1_triplanar = true
+			m.uv1_world_triplanar = true
+			m.uv1_scale = Vector3.ONE * 0.5
+			mi.material_override = m
+		else:
+			mi.material_override = plain
 		add_child(mi)
 
 # ---------- небо, день и ночь ----------
@@ -120,15 +139,25 @@ func _day(delta: float) -> void:
 
 # ---------- город ----------
 func _city() -> void:
-	U.solid(self, Vector3(0, -0.5, 0), Vector3(220, 1, 220))
-	st("box", Vector3(0, -0.5, 0), Vector3(220, 1, 220), Color(0.9, 0.93, 0.98))
+	U.solid(self, Vector3(0, -0.5, 0), Vector3(330, 1, 330))
+	st("box", Vector3(0, -0.5, 0), Vector3(330, 1, 330), Color(0.93, 0.95, 1.0), false, false, "snow")
 	for z in [-12.0, 32.0]:
 		_road(Vector3(0, 0.01, z), true)
 	for x in [-42.0, 42.0]:
 		_road(Vector3(x, 0.015, 0), false)
 	for s in [-1.0, 1.0]:
-		wall(Vector3(105 * s, 4, 0), Vector3(1, 8, 210), Color(0.7, 0.76, 0.86))
-		wall(Vector3(0, 4, 105 * s), Vector3(210, 8, 1), Color(0.7, 0.76, 0.86))
+		wall(Vector3(160 * s, 4, 0), Vector3(1, 8, 320), Color(0.7, 0.76, 0.86), "brick")
+		wall(Vector3(0, 4, 160 * s), Vector3(320, 8, 1), Color(0.7, 0.76, 0.86), "brick")
+	for i in range(-6, 7):
+		for z in [-125.0, 122.0]:
+			_tower(Vector3(i * 22.0, 0, z), 12.0 + absi(i * 11) % 20, Color(0.72, 0.45, 0.36))
+	for i in range(-4, 5):
+		for x in [-120.0, 120.0]:
+			_tower(Vector3(x, 0, i * 22.0), 12.0 + absi(i * 13) % 18, Color(0.55, 0.6, 0.7))
+	_shop(Vector3(-62, 0, 6), Vector3(12, 4, 9), Color(0.75, 0.55, 0.15), "Доставка: работа курьером")
+	_shop(Vector3(62, 0, 6), Vector3(14, 4.5, 10), Color(0.25, 0.3, 0.4), "Автосалон")
+	_shop(Vector3(-62, 0, 22), Vector3(12, 4, 9), Color(0.2, 0.5, 0.55), "Агентство жилья")
+	_house(Vector3(62, 0, 22))
 	_mcdonalds(Vector3(-18, 0, -25))
 	_ikea(Vector3(18, 0, -29))
 	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
@@ -157,14 +186,22 @@ func _city() -> void:
 	U.text(self, "С НОВЫМ 2019 ГОДОМ!", Vector3(0, 9, -34), 2.4, Color(1, 0.85, 0.2))
 
 func _road(p: Vector3, along_x: bool) -> void:
-	var size := Vector3(210, 0.02, 8) if along_x else Vector3(8, 0.02, 210)
-	st("box", p, size, Color(0.22, 0.23, 0.27))
-	for i in range(-17, 18):
+	var size := Vector3(318, 0.02, 8) if along_x else Vector3(8, 0.02, 318)
+	st("box", p, size, Color(0.25, 0.26, 0.3), false, false, "asphalt")
+	for i in range(-26, 27):
 		var offset := Vector3(i * 6.0, 0.015, 0) if along_x else Vector3(0, 0.015, i * 6.0)
 		st("box", p + offset, Vector3(2.4, 0.01, 0.18) if along_x else Vector3(0.18, 0.01, 2.4), Color(1, 0.9, 0.5))
 
 func _tower(p: Vector3, h: float, color: Color) -> void:
-	wall(p + Vector3(0, h / 2, 0), Vector3(9, h, 9), color)
+	wall(p + Vector3(0, h / 2, 0), Vector3(9, h, 9), color, "brick")
+	var level := 3.9
+	while level < h - 2:
+		for s in [-1.0, 1.0]:
+			st("box", p + Vector3(0, level, s * 5.0), Vector3(3.4, 0.14, 1.0), Color(0.7, 0.7, 0.72), false, false, "plaster")
+			st("box", p + Vector3(0, level + 0.9, s * 5.46), Vector3(3.4, 0.07, 0.07), Color(0.15, 0.15, 0.18))
+			for k in range(9):
+				st("box", p + Vector3(-1.65 + k * 0.41, level + 0.48, s * 5.46), Vector3(0.04, 0.82, 0.04), Color(0.15, 0.15, 0.18))
+		level += 5.2
 	st("box", p + Vector3(0, h + 0.2, 0), Vector3(9.5, 0.4, 9.5), Color.WHITE)
 	var y := 2.0
 	while y < h - 1:
@@ -194,7 +231,7 @@ func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color) -> void:
 	var w := s.x / 2
 	var d := s.z / 2
 	var gap := 1.5
-	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color)
+	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color, false, false, "tile")
 	wall(p + Vector3(-w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
 	wall(p + Vector3(w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
 	wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
@@ -259,10 +296,23 @@ func _ikea(p: Vector3) -> void:
 	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
+# Новый дом: открывается после покупки (дверной проём закрыт щитом)
+var house_lock: StaticBody3D
+
+func _house(p: Vector3) -> void:
+	_room(p, Vector3(14, 4, 12), Color(0.85, 0.72, 0.55), Color(0.65, 0.45, 0.28))
+	U.text(self, "Новый дом", p + Vector3(0, 3.3, 6.2), 0.6)
+	house_lock = U.solid(self, p + Vector3(0, 1.3, 6.2), Vector3(3.1, 2.6, 0.2))
+	U.part(house_lock, "box", Vector3.ZERO, Vector3(3.1, 2.6, 0.2), Color(0.45, 0.25, 0.12))
+	U.text(house_lock, "Закрыто\nКупить: Агентство жилья", Vector3(0, 0, 0.12), 0.2)
+	wall(p + Vector3(-4, 0.35, -3.5), Vector3(3, 0.7, 2.4), Color(0.25, 0.45, 0.75))
+	wall(p + Vector3(4, 0.4, -4), Vector3(3, 0.8, 1.2), Color(0.5, 0.3, 0.15), "wood")
+	tree(p + Vector3(4.5, 0, 2), 1.2)
+
 # ---------- квартира ----------
 func _home() -> void:
 	var c := Color(0.93, 0.8, 0.64)
-	st("box", Vector3(0, 0.02, 1), Vector3(10, 0.02, 10), Color(0.52, 0.33, 0.19))
+	st("box", Vector3(0, 0.02, 1), Vector3(10, 0.02, 10), Color(0.62, 0.42, 0.25), false, false, "wood")
 	for i in range(10):
 		st("box", Vector3(-4.5 + i, 0.033, 1), Vector3(0.03, 0.005, 10), Color(0.4, 0.25, 0.14))
 	wall(Vector3(-5, 1.6, 1), Vector3(0.2, 3.2, 10), c)
@@ -297,12 +347,16 @@ func _home() -> void:
 func _npcs() -> void:
 	var colors := [Color(0.75, 0.2, 0.18), Color(0.15, 0.35, 0.85), Color(0.2, 0.65, 0.3), Color(0.95, 0.75, 0.15),
 		Color(0.6, 0.25, 0.75), Color(0.95, 0.45, 0.1), Color(0.9, 0.9, 0.92), Color(0.95, 0.45, 0.65)]
-	var routes := [[-34.0, 34.0, -7.0, -4.8], [-34.0, 34.0, 25.0, 27.0], [-12.0, 12.0, 8.0, 15.0], [-22.0, -14.0, -22.0, -19.0], [12.0, 24.0, -25.0, -21.0]]
-	for i in range(10):
+	var routes := [[-34.0, 34.0, -7.0, -4.8], [-34.0, 34.0, 25.0, 27.0], [-12.0, 12.0, 8.0, 15.0], [-22.0, -14.0, -22.0, -19.0], [12.0, 24.0, -25.0, -21.0], [-70.0, -48.0, 14.0, 15.0], [48.0, 70.0, 14.0, 15.0], [-90.0, 90.0, -46.0, -44.0], [-90.0, 90.0, 44.0, 46.0], [-36.0, -34.0, -40.0, 20.0]]
+	for i in range(22):
 		var r: Array = routes[i % routes.size()]
 		var pts := [Vector3(r[0], 1.05, r[2]), Vector3(r[1], 1.05, r[2]), Vector3(r[1], 1.05, r[3]), Vector3(r[0], 1.05, r[3])]
 		# внутри магазинов ходят по прямой перед прилавком
 		var g := U.gorilla(self, colors[i % colors.size()])
+		if i % 3 == 0:
+			# рабочие в жилетах и касках
+			U.capsule(g["root"], Vector3(0, -0.42, 0.08), 0.165, 0.42, Color(1.0, 0.55, 0.0))
+			U.part(g["head"], "ball", Vector3(0, 0.16, 0), Vector3(0.34, 0.2, 0.34), Color(1.0, 0.85, 0.1))
 		g["points"] = pts
 		g["target"] = (i + 1) % 4
 		g["phase"] = i * 1.7
@@ -332,6 +386,17 @@ func _update_npcs(delta: float) -> void:
 		g["arms"][1].rotation.x = 0.0 if near else -s * 0.7
 		g["arms"][1].rotation.z = 2.4 + sin(clock * 9) * 0.35 if near else 0.0
 		g["head"].rotation.z = sin(clock * 2 + g["phase"]) * 0.08
+
+func _sellers() -> void:
+	var places := [Vector3(-18, 1.15, -30.2), Vector3(18, 1.15, -35.5), Vector3(-22.8, 1.15, 3.6), Vector3(17.2, 1.15, 3.6),
+		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 3.2), Vector3(58, 1.15, 2.8), Vector3(-65.4, 1.15, 19.2)]
+	for i in range(places.size()):
+		var g := U.gorilla(self, Color.from_hsv(i * 0.11, 0.55, 0.65))
+		g["root"].position = places[i]
+		g["root"].rotation.y = PI
+		U.part(g["root"], "box", Vector3(0, -0.48, -0.08), Vector3(0.24, 0.3, 0.02), Color(0.1, 0.5, 0.25))
+		U.text(g["root"], "Продавец: привет!", Vector3(0, 0.34, 0), 0.09, Color.WHITE, 180)
+		sellers.append(g)
 
 # ---------- машины ----------
 func _cars() -> void:
@@ -370,8 +435,8 @@ func _update_cars(delta: float) -> void:
 		var blocked := ahead > 0 and ahead < 7 and absf(rel.dot(dir.cross(Vector3.UP))) < 2.0 and rel.y < 3
 		c["speed"] = move_toward(c["speed"], 0.0 if blocked else 6.0, delta * (14.0 if blocked else 3.0))
 		car.position += dir * c["speed"] * delta
-		if car.position.dot(dir) > 100:
-			car.position -= dir * 200
+		if car.position.dot(dir) > 150:
+			car.position -= dir * 300
 		for w in c["wheels"]:
 			w.rotate_x(-c["speed"] * delta / 0.33)
 
@@ -421,6 +486,9 @@ func _update_snow(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	for g in sellers:
+		var close: bool = player.camera.global_position.distance_to(g["root"].position) < 4.0
+		g["arms"][1].rotation.z = 2.4 + sin(clock * 8) * 0.35 if close else 0.0
 	_day(delta)
 	_update_npcs(delta)
 	_update_cars(delta)

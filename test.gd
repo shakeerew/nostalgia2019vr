@@ -21,6 +21,7 @@ func run() -> void:
 	quit()
 
 func logic() -> void:
+	DirAccess.remove_absolute("user://save.json")
 	var items = main.items
 	items.toggle_door()
 	items.tv_power()
@@ -38,9 +39,34 @@ func logic() -> void:
 	for g in items.grabs.duplicate():
 		if g["kind"] in ["q1", "q2", "q3"]:
 			items.start_game(g)
-			await wait(60)
+			await wait(10)
+			items.show_menu()
+			await wait(5)
+			for k in items.LIBRARY[g["kind"]]:
+				items.play_game(k)
+				await wait(10)
 			items.shoot(main.player.hands[1])
 			items.stop_game()
+	await wait(60)
+	items.money = 100000
+	for w in ["q1", "q2", "q3", "gun", "phone", "spinner", "burger", "fries", "fruit", "car_red", "car_blue", "house"]:
+		items.buy(w, 10, Vector3(0, 1, 0))
+	await wait(30)
+	for g in items.grabs.duplicate():
+		if g["kind"] == "box":
+			items.open_box(g)
+	items.start_job()
+	await wait(20)
+	items.job["item"]["fall"] = false
+	items.job["item"]["node"].global_position = items.job["goal"] + Vector3(0, 0.2, 0)
+	await wait(5)
+	assert(items.job.is_empty())
+	print("job ok, money ", items.money)
+	items.enter_car(items.get_children().filter(func(n): return n is Node3D and n.position.z == 15.0)[0])
+	await wait(10)
+	items.exit_car()
+	items.store(items.grabs[-1])
+	await wait(10)
 	items.shoot(main.player.hands[0])
 	main.day_time = 0.0
 	await wait(30)
@@ -59,6 +85,8 @@ func shots() -> void:
 		["street", Vector3(2, 3.5, -2 - 3), Vector3(-6, 1.5, -20), 0.45],
 		["mcdonalds", Vector3(-18, 2.4, -19.5), Vector3(-18, 1.2, -29), 0.5],
 		["ikea", Vector3(18, 3.2, -20), Vector3(18, 0.8, -34), 0.5],
+		["gorillas", Vector3(0, 1.4, 23.5), Vector3(0, 1.0, 26), 0.45],
+		["courier", Vector3(-50, 5, -2), Vector3(-64, 1, 14), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
 	for v in views:
 		main.day_time = v[3]
