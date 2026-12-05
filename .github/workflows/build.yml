@@ -48,11 +48,17 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           SETTINGS
-      - name: Check game script
+      - name: Test the game
         run: |
           "$RUNNER_TEMP/godot" --headless --import || true
-          "$RUNNER_TEMP/godot" --headless --check-only --script res://main.gd 2>&1 | tee check.log
+          timeout 300 "$RUNNER_TEMP/godot" --headless --xr-mode off --script res://test.gd 2>&1 | tee check.log
+          grep -q "TEST DONE" check.log
           ! grep -E "SCRIPT ERROR|Parse Error" check.log
+      - name: Screenshots
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri >/dev/null
+          timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" "$RUNNER_TEMP/godot" --xr-mode off --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test.gd -- shots
       - name: Build APK
         run: |
           mkdir -p build
@@ -61,4 +67,4 @@ jobs:
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" build/nostalgia2019.apk --title "2019 Ностальгия, сборка $GITHUB_RUN_NUMBER" --latest
+        run: gh release create "build-$GITHUB_RUN_NUMBER" build/nostalgia2019.apk $(ls shot_*.png 2>/dev/null) --title "2019 Ностальгия, сборка $GITHUB_RUN_NUMBER" --latest

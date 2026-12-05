@@ -1,0 +1,69 @@
+extends SceneTree
+# Автотест на сервере: запускает игру и дёргает все функции. С аргументом shots делает скриншоты.
+var main: Node3D
+
+func _initialize() -> void:
+	run()
+
+func wait(n: int) -> void:
+	for i in range(n):
+		await process_frame
+
+func run() -> void:
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await wait(30)
+	if "shots" in OS.get_cmdline_user_args():
+		await shots()
+	else:
+		await logic()
+	print("TEST DONE")
+	quit()
+
+func logic() -> void:
+	var items = main.items
+	items.toggle_door()
+	items.tv_power()
+	items.tv_next()
+	for app in ["camera", "photos", "game", "video", "menu"]:
+		items.show_app(app)
+		await wait(10)
+	items.show_app("game")
+	items.tap_mole(items.mole)
+	await wait(5)
+	for g in items.grabs.duplicate():
+		if g["kind"] == "gift":
+			items.open_gift(g)
+	await wait(60)
+	for g in items.grabs.duplicate():
+		if g["kind"] in ["q1", "q2", "q3"]:
+			items.start_game(g)
+			await wait(60)
+			items.shoot(main.player.hands[1])
+			items.stop_game()
+	items.shoot(main.player.hands[0])
+	main.day_time = 0.0
+	await wait(30)
+	assert(main.player.position.y > -1.0)
+	print("player ", main.player.position)
+
+func shots() -> void:
+	var cam := Camera3D.new()
+	cam.fov = 80
+	cam.far = 300
+	root.add_child(cam)
+	cam.make_current()
+	main.items.tv_power()
+	var views := [
+		["home", Vector3(0.5, 1.8, -3.2), Vector3(-0.8, 0.9, 3), 0.5],
+		["street", Vector3(2, 3.5, -2 - 3), Vector3(-6, 1.5, -20), 0.45],
+		["mcdonalds", Vector3(-18, 2.4, -19.5), Vector3(-18, 1.2, -29), 0.5],
+		["ikea", Vector3(18, 3.2, -20), Vector3(18, 0.8, -34), 0.5],
+		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
+	for v in views:
+		main.day_time = v[3]
+		cam.position = v[1]
+		cam.look_at(v[2])
+		main.player.global_position = Vector3(v[1].x, 0.1, v[1].z) if v[0] != "home" else Vector3(0, 0.1, -3)
+		await wait(8)
+		root.get_texture().get_image().save_png("res://shot_%s.png" % v[0])

@@ -1,474 +1,428 @@
 extends Node3D
-# 2019 Ностальгия. Всё строится кодом, внешние модели не нужны.
+# 2019 Ностальгия: город, магазины, квартира, обезьяны, машины, снег, день и ночь.
+const U = preload("res://u.gd")
+const Player = preload("res://player.gd")
+const Items = preload("res://items.gd")
+const DAY_LENGTH := 300.0
+const SNOW := 800
 
-const SPAWN := Vector3(0, 0.1, 2)
-const GRAVITY := 9.8
-const MAX_SPEED := 7.0
-const JUMP_BOOST := 1.15
-
-var body: CharacterBody3D
-var origin: XROrigin3D
-var camera: XRCamera3D
-var body_shape: CollisionShape3D
-var hands: Array = []
-var torso: Node3D
-var gifts: Array = []
-var quest: Node3D
-var quest_holder = null
-var game_root: Node3D
-var playing := false
-var bananas: Array = []
-var score := 0
-var score_label: Label3D
+var player: CharacterBody3D
+var items: Node3D
+var batches := {}
+var indoor: Array = []
+var doors: Array = []
+var npcs: Array = []
+var cars: Array = []
+var env: Environment
+var sun: DirectionalLight3D
+var sky_body: MeshInstance3D
+var stars: Node3D
+var glow: StandardMaterial3D
+var day_time := 0.3
+var clock := 0.0
 var snow: MultiMesh
 var flakes: Array = []
-var materials := {}
 
 func _ready() -> void:
 	var xr := XRServer.find_interface("OpenXR")
 	if xr and xr.is_initialized():
 		get_viewport().use_xr = true
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.physics_ticks_per_second = 72
 	_environment()
+	glow = StandardMaterial3D.new()
+	glow.albedo_color = Color(1, 0.85, 0.5)
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_city()
-	_apartment()
-	_player()
+	_home()
+	_flush_batches()
+	player = Player.new()
+	add_child(player)
+	items = Items.new()
+	items.world = self
+	items.player = player
+	add_child(items)
+	_npcs()
+	_cars()
 	_snow()
 
-# ---------- помощники ----------
-func mat(color: Color) -> StandardMaterial3D:
-	if not materials.has(color):
-		var m := StandardMaterial3D.new()
-		m.albedo_color = color
-		materials[color] = m
-	return materials[color]
+# ---------- статичная геометрия ----------
+func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := false, lit := false) -> void:
+	var key := kind + ("_glow" if lit else "")
+	if not batches.has(key):
+		batches[key] = []
+	batches[key].append([Transform3D(Basis.from_scale(size), pos), color])
+	if collide:
+		U.solid(self, pos, size)
 
-func mesh(parent: Node, shape: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = shape
-	mi.material_override = mat(color)
-	mi.position = pos
-	parent.add_child(mi)
-	return mi
+func wall(pos: Vector3, size: Vector3, color: Color) -> void:
+	st("box", pos, size, color, true)
 
-func box(parent: Node, pos: Vector3, size: Vector3, color: Color, solid := true) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = size
-	var mi := mesh(parent, b, pos, color)
-	if solid:
-		var sb := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var s := BoxShape3D.new()
-		s.size = size
-		cs.shape = s
-		sb.add_child(cs)
-		mi.add_child(sb)
-	return mi
+func _flush_batches() -> void:
+	var plain := StandardMaterial3D.new()
+	plain.vertex_color_use_as_albedo = true
+	plain.roughness = 0.9
+	for key in batches:
+		var list: Array = batches[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = U.shape(key.trim_suffix("_glow"))
+		mm.instance_count = list.size()
+		for i in range(list.size()):
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_color(i, list[i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = glow if key.ends_with("_glow") else plain
+		add_child(mi)
 
-func ball(parent: Node, pos: Vector3, r: float, color: Color) -> MeshInstance3D:
-	var s := SphereMesh.new()
-	s.radius = r
-	s.height = r * 2.0
-	s.radial_segments = 12
-	s.rings = 6
-	return mesh(parent, s, pos, color)
-
-func cone(parent: Node, pos: Vector3, bottom: float, top: float, h: float, color: Color) -> MeshInstance3D:
-	var c := CylinderMesh.new()
-	c.bottom_radius = bottom
-	c.top_radius = top
-	c.height = h
-	c.radial_segments = 12
-	return mesh(parent, c, pos, color)
-
-func text(parent: Node, t: String, pos: Vector3, size := 64, rot_y := 0.0) -> Label3D:
-	var l := Label3D.new()
-	l.text = t
-	l.font_size = size
-	l.outline_size = 12
-	l.position = pos
-	l.rotation_degrees.y = rot_y
-	parent.add_child(l)
-	return l
-
-# ---------- мир ----------
+# ---------- небо, день и ночь ----------
 func _environment() -> void:
 	var we := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.35, 0.45, 0.65)
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color.WHITE
-	e.ambient_light_energy = 0.55
-	we.environment = e
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 30, 0)
-	sun.light_energy = 0.7
+	sun = DirectionalLight3D.new()
 	add_child(sun)
+	sky_body = U.part(self, "ball", Vector3.ZERO, Vector3.ONE * 8, Color(1, 0.95, 0.6), true)
+	sky_body.material_override = sky_body.material_override.duplicate()
+	stars = U.node(self)
+	for i in range(80):
+		var a := i * 2.39996
+		var h := 0.15 + fmod(i * 0.137, 0.8)
+		var dir := Vector3(cos(a) * (1 - h), h, sin(a) * (1 - h)).normalized()
+		U.part(stars, "box", dir * 180, Vector3.ONE * 0.6, Color.WHITE, true)
 
+# t: 0 полночь, 0.5 полдень
+func _day(delta: float) -> void:
+	day_time = fmod(day_time + delta / DAY_LENGTH, 1.0)
+	var height := -cos(day_time * TAU)
+	var light := clampf(height * 2.0 + 0.4, 0.0, 1.0)
+	var dusk := clampf(1.0 - absf(height) * 3.0, 0.0, 1.0)
+	env.background_color = Color(0.03, 0.05, 0.13).lerp(Color(0.52, 0.72, 0.95), light).lerp(Color(0.95, 0.55, 0.4), dusk * 0.6)
+	env.ambient_light_color = Color(0.45, 0.55, 0.85).lerp(Color(1, 0.97, 0.93), light)
+	env.ambient_light_energy = lerpf(0.38, 0.62, light)
+	sun.light_energy = lerpf(0.08, 0.65, light)
+	sun.light_color = Color(1, 0.96, 0.9).lerp(Color(1, 0.6, 0.35), dusk)
+	var angle := (day_time - 0.25) * TAU
+	var dir := Vector3(cos(angle), sin(angle), 0.35).normalized()
+	if height < 0:
+		dir = Vector3(-dir.x, -dir.y, dir.z)
+	sun.look_at_from_position(dir * 10, Vector3.ZERO)
+	sky_body.position = player.camera.global_position + dir * 170
+	sky_body.material_override.albedo_color = Color(1, 0.92, 0.5) if height >= 0 else Color(0.85, 0.88, 1)
+	stars.position = player.camera.global_position
+	stars.visible = light < 0.3
+	glow.albedo_color = Color(1, 0.82, 0.4).lerp(Color(0.55, 0.7, 0.85), light)
+
+# ---------- город ----------
 func _city() -> void:
-	# снежная земля и дорога
-	box(self, Vector3(0, -0.5, 0), Vector3(100, 1, 100), Color(0.92, 0.94, 0.98))
-	box(self, Vector3(0, 0.005, -12), Vector3(100, 0.01, 6), Color(0.2, 0.2, 0.23), false)
-	for x in range(-45, 50, 6):
-		box(self, Vector3(x, 0.015, -12), Vector3(2, 0.01, 0.2), Color.WHITE, false)
-	# границы карты
-	for s in [-1, 1]:
-		box(self, Vector3(50 * s, 5, 0), Vector3(1, 10, 100), Color(0.5, 0.55, 0.65))
-		box(self, Vector3(0, 5, 50 * s), Vector3(100, 10, 1), Color(0.5, 0.55, 0.65))
-	_shop(Vector3(-14, 0, -21), Vector3(10, 4, 7), Color(0.75, 0.3, 0.25), "КАФЕ «Снежинка» 2019")
-	for x in [-17, -14, -11]:
-		cone(self, Vector3(x, 0.4, -16), 0.08, 0.08, 0.8, Color(0.3, 0.2, 0.1))
-		box(self, Vector3(x, 0.83, -16), Vector3(1, 0.08, 1), Color(0.55, 0.35, 0.2))
-	_shop(Vector3(15, 0, -25), Vector3(20, 7, 12), Color(0.05, 0.25, 0.65), "IKEA")
-	_shop(Vector3(-18, 0, 5), Vector3(7, 3.5, 6), Color(0.45, 0.2, 0.6), "Игры и диски\nХиты 2019")
-	_shop(Vector3(18, 0, 5), Vector3(7, 3.5, 6), Color(0.15, 0.55, 0.35), "Салон связи\nТелефоны 2019")
-	_shop(Vector3(-18, 0, 18), Vector3(7, 3.5, 6), Color(0.85, 0.55, 0.1), "Спиннеры и слаймы")
-	# высотки
-	var colors := [Color(0.4, 0.45, 0.55), Color(0.6, 0.5, 0.45), Color(0.35, 0.4, 0.45)]
-	for i in range(10):
-		var x := -40.0 + i * 9.0
-		var h := 14.0 + (i * 7) % 16
-		box(self, Vector3(x, h / 2, -41), Vector3(6, h, 6), colors[i % 3])
-		for y in range(2, int(h) - 1, 2):
-			for wx in [-1.8, 0.0, 1.8]:
-				box(self, Vector3(x + wx, y, -37.95), Vector3(0.9, 1, 0.05), Color(1, 0.85, 0.4), false)
-	text(self, "С НОВЫМ 2019 ГОДОМ!", Vector3(0, 6, -18), 220)
-	# уличные ёлки
-	for p in [Vector3(-7, 0, -6), Vector3(7, 0, -6), Vector3(-9, 0, 10), Vector3(9, 0, 10)]:
-		_tree(p, 1.4)
+	U.solid(self, Vector3(0, -0.5, 0), Vector3(220, 1, 220))
+	st("box", Vector3(0, -0.5, 0), Vector3(220, 1, 220), Color(0.9, 0.93, 0.98))
+	for z in [-12.0, 32.0]:
+		_road(Vector3(0, 0.01, z), true)
+	for x in [-42.0, 42.0]:
+		_road(Vector3(x, 0.015, 0), false)
+	for s in [-1.0, 1.0]:
+		wall(Vector3(105 * s, 4, 0), Vector3(1, 8, 210), Color(0.7, 0.76, 0.86))
+		wall(Vector3(0, 4, 105 * s), Vector3(210, 8, 1), Color(0.7, 0.76, 0.86))
+	_mcdonalds(Vector3(-18, 0, -25))
+	_ikea(Vector3(18, 0, -29))
+	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
+	_shop(Vector3(20, 0, 6), Vector3(10, 4, 8), Color(0.15, 0.55, 0.4), "Салон связи")
+	_shop(Vector3(-20, 0, 20), Vector3(10, 4, 8), Color(0.9, 0.5, 0.1), "Спиннеры и слаймы")
+	_shop(Vector3(20, 0, 20), Vector3(10, 4, 8), Color(0.2, 0.4, 0.75), "Продукты 24")
+	var colors := [Color(0.42, 0.48, 0.6), Color(0.68, 0.52, 0.45), Color(0.36, 0.45, 0.48), Color(0.75, 0.68, 0.55)]
+	var n := 0
+	for i in range(-4, 5):
+		for z in [-62.0, 58.0, -88.0, 84.0]:
+			_tower(Vector3(i * 19.0, 0, z), 14.0 + (n * 7) % 22, colors[n % 4])
+			n += 1
+	for i in range(-1, 3):
+		for x in [-68.0, 68.0]:
+			_tower(Vector3(x, 0, i * 19.0 - 8), 16.0 + (n * 5) % 18, colors[n % 4])
+			n += 1
+	for i in range(-7, 8):
+		var x := i * 11.0
+		if absf(absf(x) - 42) > 6:
+			_lamp(Vector3(x + 3, 0, -6.8))
+			_lamp(Vector3(x + 3, 0, 26.8))
+			if absf(x) > 6:
+				tree(Vector3(x - 2, 0, 38), 1.7)
+	for p in [Vector3(-8, 0, -6), Vector3(8, 0, -6), Vector3(-9, 0, 12), Vector3(9, 0, 12), Vector3(0, 0, 17)]:
+		tree(p, 1.6)
+	U.text(self, "С НОВЫМ 2019 ГОДОМ!", Vector3(0, 9, -34), 2.4, Color(1, 0.85, 0.2))
+
+func _road(p: Vector3, along_x: bool) -> void:
+	var size := Vector3(210, 0.02, 8) if along_x else Vector3(8, 0.02, 210)
+	st("box", p, size, Color(0.22, 0.23, 0.27))
+	for i in range(-17, 18):
+		var offset := Vector3(i * 6.0, 0.015, 0) if along_x else Vector3(0, 0.015, i * 6.0)
+		st("box", p + offset, Vector3(2.4, 0.01, 0.18) if along_x else Vector3(0.18, 0.01, 2.4), Color(1, 0.9, 0.5))
+
+func _tower(p: Vector3, h: float, color: Color) -> void:
+	wall(p + Vector3(0, h / 2, 0), Vector3(9, h, 9), color)
+	st("box", p + Vector3(0, h + 0.2, 0), Vector3(9.5, 0.4, 9.5), Color.WHITE)
+	var y := 2.0
+	while y < h - 1:
+		for k in [-2.8, 0.0, 2.8]:
+			for s in [-4.52, 4.52]:
+				st("box", p + Vector3(k, y, s), Vector3(1.4, 1.2, 0.04), Color.WHITE, false, true)
+		y += 2.6
+
+func _lamp(p: Vector3) -> void:
+	st("cyl", p + Vector3(0, 1.8, 0), Vector3(0.14, 3.6, 0.14), Color(0.2, 0.22, 0.28), true)
+	st("ball", p + Vector3(0, 3.7, 0), Vector3.ONE * 0.42, Color.WHITE, false, true)
+
+func tree(p: Vector3, k: float) -> void:
+	st("cyl", p + Vector3(0, 0.2, 0) * k, Vector3(0.24, 0.4, 0.24) * k, Color(0.36, 0.22, 0.12), true)
+	for i in range(4):
+		var w := (1.35 - i * 0.27) * k
+		st("cone", p + Vector3(0, 0.6 + i * 0.34, 0) * k, Vector3(w, 0.65 * k, w), Color(0.06, 0.38 + i * 0.03, 0.2))
+	var cols := [Color(0.95, 0.15, 0.2), Color(1, 0.8, 0.15), Color(0.2, 0.65, 1), Color(0.95, 0.4, 0.85)]
+	for i in range(22):
+		var y := 0.42 + i * 0.058
+		var r := 0.64 - i * 0.027
+		st("ball", p + Vector3(cos(i * 2.4) * r, y, sin(i * 2.4) * r) * k, Vector3.ONE * 0.085 * k, cols[i % 4], false, i % 3 == 0)
+	st("ball", p + Vector3(0, 2.0, 0) * k, Vector3.ONE * 0.18 * k, Color(1, 0.85, 0.2))
+
+# Полое здание со входом и раздвижными дверями. Фасад смотрит в +Z.
+func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color) -> void:
+	var w := s.x / 2
+	var d := s.z / 2
+	var gap := 1.5
+	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color)
+	wall(p + Vector3(-w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
+	wall(p + Vector3(w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
+	wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
+	for side in [-1.0, 1.0]:
+		wall(p + Vector3(side * (w + gap) / 2, s.y / 2, d), Vector3(w - gap, s.y, 0.25), color)
+		st("box", p + Vector3(side * (w + gap) / 2, 1.5, d + 0.14), Vector3((w - gap) * 0.7, 1.5, 0.03), Color.WHITE, false, true)
+	wall(p + Vector3(0, (s.y + 2.5) / 2, d), Vector3(gap * 2, s.y - 2.5, 0.25), color)
+	wall(p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), color.darkened(0.3))
+	st("box", p + Vector3(0, s.y + 0.26, 0), Vector3(s.x + 0.4, 0.12, s.z + 0.4), Color.WHITE)
+	for i in [-0.25, 0.25]:
+		st("box", p + Vector3(s.x * i, s.y - 0.06, 0), Vector3(0.4, 0.08, s.z * 0.6), Color.WHITE, false, true)
+	indoor.append(AABB(p - Vector3(w, 0, d), s + Vector3(0, 0.3, 0)))
+	var leaves := []
+	for side in [-1.0, 1.0]:
+		var leaf := U.solid(self, p + Vector3(side * gap / 2, 1.25, d), Vector3(gap, 2.5, 0.08))
+		U.part(leaf, "box", Vector3.ZERO, Vector3(gap - 0.04, 2.46, 0.06), Color(0.6, 0.85, 1, 0.35))
+		leaves.append({"node": leaf, "home": leaf.position.x, "side": side})
+	doors.append({"center": p + Vector3(0, 1, d), "leaves": leaves, "open": 0.0})
 
 func _shop(p: Vector3, s: Vector3, color: Color, title: String) -> void:
-	box(self, p + Vector3(0, s.y / 2, 0), s, color)
-	var front := s.z / 2 + 0.03
-	box(self, p + Vector3(0, 1.1, front), Vector3(1.4, 2.2, 0.04), Color(0.2, 0.15, 0.1), false)
-	for side in [-1, 1]:
-		box(self, p + Vector3(side * s.x * 0.3, 1.5, front), Vector3(s.x * 0.22, 1.4, 0.04), Color(0.7, 0.9, 1), false)
-	var col := Color(1, 0.85, 0.1) if title == "IKEA" else Color.WHITE
-	var l := text(self, title, p + Vector3(0, s.y - 0.6, front + 0.05), 200 if title == "IKEA" else 80)
-	l.modulate = col
-	box(self, p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), Color.WHITE)
+	_room(p, s, color, Color(0.75, 0.68, 0.58))
+	U.text(self, title, p + Vector3(0, s.y - 0.6, s.z / 2 + 0.2), 0.6)
+	wall(p + Vector3(-s.x * 0.28, 0.5, -s.z * 0.15), Vector3(2.4, 1, 0.8), Color(0.45, 0.28, 0.15))
+	var cols := [Color(0.95, 0.2, 0.25), Color(0.2, 0.7, 0.95), Color(1, 0.8, 0.2), Color(0.4, 0.85, 0.35)]
+	for row in range(3):
+		var y := 0.8 + row * 0.7
+		st("box", p + Vector3(0, y, -s.z / 2 + 0.4), Vector3(s.x - 1, 0.08, 0.5), Color(0.4, 0.26, 0.14))
+		for i in range(14):
+			st("box", p + Vector3(-s.x / 2 + 0.9 + i * 0.62, y + 0.22, -s.z / 2 + 0.4), Vector3(0.3, 0.35, 0.2), cols[(i + row) % 4])
 
-func _tree(p: Vector3, k: float) -> void:
-	cone(self, p + Vector3(0, 0.2, 0) * k, 0.12 * k, 0.12 * k, 0.4 * k, Color(0.35, 0.2, 0.1))
-	for i in range(3):
-		cone(self, p + Vector3(0, 0.65 + i * 0.4, 0) * k, (0.65 - i * 0.15) * k, 0.0, 0.7 * k, Color(0.05, 0.4, 0.15))
-	var cols := [Color.RED, Color.GOLD, Color.DEEP_SKY_BLUE]
-	for i in range(15):
-		var y := 0.45 + i * 0.07
-		var r := 0.6 - i * 0.034
-		ball(self, p + Vector3(cos(i * 2.4) * r, y, sin(i * 2.4) * r) * k, 0.045 * k, cols[i % 3])
-	ball(self, p + Vector3(0, 1.85, 0) * k, 0.09 * k, Color.YELLOW)
+func _mcdonalds(p: Vector3) -> void:
+	var red := Color(0.72, 0.08, 0.08)
+	_room(p, Vector3(16, 4.6, 14), red, Color(0.55, 0.35, 0.25))
+	U.text(self, "McDonald's", p + Vector3(0, 3.7, 7.2), 1.1, Color(1, 0.8, 0.05))
+	wall(p + Vector3(0, 0.55, -4), Vector3(9, 1.1, 1), Color(0.85, 0.82, 0.76))
+	for x in [-3.0, 0.0, 3.0]:
+		st("box", p + Vector3(x, 2.7, -6.8), Vector3(2.4, 1.3, 0.08), Color(0.08, 0.08, 0.1))
+		U.text(self, ["Бургеры", "Картошка фри", "Коктейли"][int(x / 3) + 1], p + Vector3(x, 2.7, -6.7), 0.26)
+		st("box", p + Vector3(x, 1.18, -4), Vector3(0.4, 0.12, 0.3), Color(0.85, 0.55, 0.2))
+	for x in [-5.0, 5.0]:
+		for z in [0.0, 3.5]:
+			st("cyl", p + Vector3(x, 0.4, z), Vector3(0.15, 0.8, 0.15), Color(0.3, 0.3, 0.32))
+			wall(p + Vector3(x, 0.82, z), Vector3(1.3, 0.1, 1.3), Color(0.93, 0.88, 0.75))
+			st("box", p + Vector3(x - 0.2, 0.94, z), Vector3(0.18, 0.14, 0.14), red)
+			for k in range(4):
+				st("box", p + Vector3(x - 0.26 + k * 0.04, 1.08, z), Vector3(0.025, 0.16, 0.025), Color(1, 0.82, 0.2))
+			for dx in [-1.05, 1.05]:
+				wall(p + Vector3(x + dx, 0.25, z), Vector3(0.5, 0.5, 0.5), Color(0.95, 0.7, 0.1))
+
+func _ikea(p: Vector3) -> void:
+	_room(p, Vector3(26, 7, 22), Color(0.03, 0.22, 0.6), Color(0.72, 0.72, 0.7))
+	U.text(self, "IKEA", p + Vector3(0, 5.2, 11.2), 2.6, Color(1, 0.85, 0.05))
+	for x in [-9.0, 9.0]:
+		for z in [-6.0, 0.0, 6.0]:
+			# выставочные уголки
+			var c := Color(0.35, 0.55, 0.5) if z == 0.0 else Color(0.7, 0.45, 0.35)
+			wall(p + Vector3(x, 0.3, z), Vector3(2.6, 0.6, 1.1), c)
+			wall(p + Vector3(x, 0.8, z - 0.45), Vector3(2.6, 0.6, 0.25), c)
+			wall(p + Vector3(x, 0.4, z + 1.7), Vector3(1.4, 0.1, 0.8), Color(0.8, 0.64, 0.42))
+			st("cyl", p + Vector3(x + 1.8, 0.8, z), Vector3(0.07, 1.6, 0.07), Color(0.2, 0.2, 0.2))
+			st("cone", p + Vector3(x + 1.8, 1.7, z), Vector3(0.6, 0.4, 0.6), Color.WHITE, false, true)
+	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
+	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
 # ---------- квартира ----------
-func _apartment() -> void:
-	var wall := Color(0.9, 0.78, 0.62)
-	box(self, Vector3(0, 0.01, 1), Vector3(10, 0.02, 10), Color(0.5, 0.32, 0.18), false)
-	box(self, Vector3(-5, 1.6, 1), Vector3(0.2, 3.2, 10), wall)
-	box(self, Vector3(5, 1.6, 1), Vector3(0.2, 3.2, 10), wall)
-	box(self, Vector3(0, 1.6, 6), Vector3(10, 3.2, 0.2), wall)
-	box(self, Vector3(-3, 1.6, -4), Vector3(4, 3.2, 0.2), wall) # дверной проём по центру
-	box(self, Vector3(3, 1.6, -4), Vector3(4, 3.2, 0.2), wall)
-	box(self, Vector3(0, 2.85, -4), Vector3(2, 0.7, 0.2), wall)
-	box(self, Vector3(0, 3.3, 1), Vector3(10.4, 0.2, 10.4), Color(0.85, 0.85, 0.85))
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 2.8, 1)
-	lamp.omni_range = 7.0
-	lamp.light_color = Color(1, 0.8, 0.55)
-	lamp.light_energy = 0.6
-	add_child(lamp)
-	# диван, стол, телевизор, кровать
-	box(self, Vector3(-4.2, 0.3, 1), Vector3(1.1, 0.6, 2.6), Color(0.25, 0.35, 0.55))
-	box(self, Vector3(-4.65, 0.85, 1), Vector3(0.3, 0.7, 2.6), Color(0.25, 0.35, 0.55))
-	box(self, Vector3(-2.5, 0.35, 1), Vector3(0.9, 0.1, 1.4), Color(0.4, 0.25, 0.12))
-	box(self, Vector3(4.6, 0.35, 1), Vector3(0.6, 0.7, 2), Color(0.3, 0.2, 0.12))
-	box(self, Vector3(4.7, 1.35, 1), Vector3(0.1, 1, 1.7), Color(0.05, 0.05, 0.07))
-	text(self, "2019", Vector3(4.62, 1.35, 1), 128, -90)
-	box(self, Vector3(3.6, 0.3, 4.6), Vector3(2.4, 0.6, 2.4), Color(0.8, 0.2, 0.25))
-	box(self, Vector3(3.6, 0.7, 5.4), Vector3(1.6, 0.2, 0.6), Color.WHITE)
-	# гирлянда
-	var cols := [Color.RED, Color.GREEN, Color.YELLOW, Color.DEEP_SKY_BLUE]
-	for i in range(32):
-		var b := ball(self, Vector3(-4.7 + i * 0.3, 2.8 - 0.12 * abs(sin(i * 0.7)), 5.85), 0.06, cols[i % 4])
-		var m := StandardMaterial3D.new()
-		m.albedo_color = cols[i % 4]
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		b.material_override = m
-	_tree(Vector3(-3.5, 0, 4.5), 1.4)
-	_gift(Vector3(-2.2, 0.2, 4.2), Color.RED, "candy")
-	_gift(Vector3(-2.6, 0.2, 3.2), Color.BLUE, "spinner")
-	_gift(Vector3(-1.5, 0.2, 5), Color.PURPLE, "quest")
-	text(self, "Открыть подарок: поднеси руку и нажми GRIP", Vector3(0, 2.2, 5.85), 40, 180)
-	# аватар для просмотра
-	var statue := _gorilla(self, true)
-	statue.position = Vector3(3.5, 1.1, -2.5)
-	statue.rotation_degrees.y = 135
+func _home() -> void:
+	var c := Color(0.93, 0.8, 0.64)
+	st("box", Vector3(0, 0.02, 1), Vector3(10, 0.02, 10), Color(0.52, 0.33, 0.19))
+	for i in range(10):
+		st("box", Vector3(-4.5 + i, 0.033, 1), Vector3(0.03, 0.005, 10), Color(0.4, 0.25, 0.14))
+	wall(Vector3(-5, 1.6, 1), Vector3(0.2, 3.2, 10), c)
+	wall(Vector3(5, 1.6, 1), Vector3(0.2, 3.2, 10), c)
+	wall(Vector3(0, 1.6, 6), Vector3(10, 3.2, 0.2), c)
+	wall(Vector3(-3, 1.6, -4), Vector3(4, 3.2, 0.2), c)
+	wall(Vector3(3, 1.6, -4), Vector3(4, 3.2, 0.2), c)
+	wall(Vector3(0, 2.85, -4), Vector3(2, 0.7, 0.2), c)
+	wall(Vector3(0, 3.3, 1), Vector3(10.4, 0.2, 10.4), Color(0.85, 0.85, 0.88))
+	st("box", Vector3(0, 3.46, 1), Vector3(10.6, 0.12, 10.6), Color.WHITE)
+	indoor.append(AABB(Vector3(-5.1, 0, -4.1), Vector3(10.2, 3.6, 10.2)))
+	st("cyl", Vector3(0, 3.1, 1), Vector3(0.9, 0.12, 0.9), Color.WHITE, false, true)
+	st("box", Vector3(-2.2, 0.035, 1), Vector3(3, 0.01, 3), Color(0.65, 0.15, 0.2))
+	var blue := Color(0.25, 0.36, 0.58)
+	wall(Vector3(-4.2, 0.3, 1), Vector3(1.1, 0.6, 2.6), blue)
+	wall(Vector3(-4.65, 0.85, 1), Vector3(0.3, 0.7, 2.6), blue)
+	for z in [-0.4, 2.4]:
+		wall(Vector3(-4.2, 0.55, z), Vector3(1.1, 0.5, 0.2), blue.darkened(0.2))
+	wall(Vector3(-2.5, 0.4, 1), Vector3(0.9, 0.08, 1.4), Color(0.45, 0.28, 0.14))
+	wall(Vector3(4.55, 0.35, 1), Vector3(0.7, 0.7, 2.2), Color(0.32, 0.21, 0.13))
+	wall(Vector3(3.6, 0.3, 4.6), Vector3(2.4, 0.6, 2.4), Color(0.8, 0.2, 0.28))
+	st("box", Vector3(3.6, 0.7, 5.4), Vector3(1.6, 0.2, 0.6), Color.WHITE)
+	for x in [-3.0, 3.0]:
+		st("box", Vector3(x, 1.7, 5.88), Vector3(1.6, 1.2, 0.04), Color.WHITE, false, true)
+		st("box", Vector3(x, 1.7, 5.85), Vector3(0.06, 1.2, 0.02), Color(0.4, 0.26, 0.14))
+	var cols := [Color(1, 0.2, 0.2), Color(0.2, 0.9, 0.35), Color(1, 0.85, 0.2), Color(0.25, 0.65, 1)]
+	for i in range(33):
+		st("ball", Vector3(-4.8 + i * 0.3, 2.85 - 0.14 * absf(sin(i * 0.7)), 5.82), Vector3.ONE * 0.1, cols[i % 4])
+	tree(Vector3(-3.5, 0, 4.5), 1.3)
 
-func _gift(p: Vector3, color: Color, content: String) -> void:
-	var g := Node3D.new()
-	g.position = p
-	add_child(g)
-	box(g, Vector3.ZERO, Vector3(0.4, 0.4, 0.4), color, false)
-	box(g, Vector3.ZERO, Vector3(0.42, 0.42, 0.07), Color.GOLD, false)
-	box(g, Vector3.ZERO, Vector3(0.07, 0.42, 0.42), Color.GOLD, false)
-	gifts.append({"node": g, "content": content})
+# ---------- обезьяны ----------
+func _npcs() -> void:
+	var colors := [Color(0.75, 0.2, 0.18), Color(0.15, 0.35, 0.85), Color(0.2, 0.65, 0.3), Color(0.95, 0.75, 0.15),
+		Color(0.6, 0.25, 0.75), Color(0.95, 0.45, 0.1), Color(0.9, 0.9, 0.92), Color(0.95, 0.45, 0.65)]
+	var routes := [[-34.0, 34.0, -7.0, -4.8], [-34.0, 34.0, 25.0, 27.0], [-12.0, 12.0, 8.0, 15.0], [-22.0, -14.0, -22.0, -19.0], [12.0, 24.0, -25.0, -21.0]]
+	for i in range(10):
+		var r: Array = routes[i % routes.size()]
+		var pts := [Vector3(r[0], 1.05, r[2]), Vector3(r[1], 1.05, r[2]), Vector3(r[1], 1.05, r[3]), Vector3(r[0], 1.05, r[3])]
+		# внутри магазинов ходят по прямой перед прилавком
+		var g := U.gorilla(self, colors[i % colors.size()])
+		g["points"] = pts
+		g["target"] = (i + 1) % 4
+		g["phase"] = i * 1.7
+		g["root"].position = pts[i % 4]
+		npcs.append(g)
 
-func _open_gift(g: Dictionary) -> void:
-	var p: Vector3 = g["node"].position
-	g["node"].queue_free()
-	gifts.erase(g)
-	match g["content"]:
-		"candy":
-			for i in range(8):
-				ball(self, p + Vector3(cos(i) * 0.2, -0.13, sin(i) * 0.2), 0.06, Color.ORANGE)
-			text(self, "Мандарины!", p + Vector3(0, 0.3, 0), 40, 180)
-		"spinner":
-			for i in range(3):
-				ball(self, p + Vector3(cos(i * TAU / 3) * 0.1, 0, sin(i * TAU / 3) * 0.1), 0.07, Color.CYAN)
-			text(self, "Спиннер!", p + Vector3(0, 0.3, 0), 40, 180)
-		"quest":
-			quest = Node3D.new()
-			quest.position = p
-			add_child(quest)
-			box(quest, Vector3.ZERO, Vector3(0.22, 0.12, 0.12), Color(0.08, 0.08, 0.08), false)
-			box(quest, Vector3(0, 0, 0.09), Vector3(0.2, 0.03, 0.08), Color(0.25, 0.25, 0.25), false)
-			for x in [-0.08, 0.08]:
-				ball(quest, Vector3(x, 0.03, -0.06), 0.015, Color.BLACK)
-			text(quest, "Oculus Quest 1\nВозьми (GRIP) и поднеси к лицу", Vector3(0, 0.25, 0), 28, 180)
+func _update_npcs(delta: float) -> void:
+	var me := player.camera.global_position
+	for g in npcs:
+		var root: Node3D = g["root"]
+		var to_me := me - root.position
+		to_me.y = 0
+		var near := to_me.length() < 2.2
+		var goal: Vector3 = g["points"][g["target"]]
+		var to := goal - root.position
+		to.y = 0
+		var dir := to_me.normalized() if near else to.normalized()
+		if dir.length() > 0.5:
+			root.rotation.y = lerp_angle(root.rotation.y, atan2(-dir.x, -dir.z), minf(delta * 6, 1))
+		if not near:
+			root.position += dir * minf(1.1 * delta, to.length())
+			if to.length() < 0.2:
+				g["target"] = (g["target"] + 1) % 4
+		var s := sin(clock * 6 + g["phase"])
+		root.position.y = 1.05 + (0.0 if near else absf(s) * 0.07)
+		g["arms"][0].rotation.x = 0.0 if near else s * 0.7
+		g["arms"][1].rotation.x = 0.0 if near else -s * 0.7
+		g["arms"][1].rotation.z = 2.4 + sin(clock * 9) * 0.35 if near else 0.0
+		g["head"].rotation.z = sin(clock * 2 + g["phase"]) * 0.08
 
-# ---------- игрок и аватар ----------
-func _gorilla(parent: Node, with_arms: bool) -> Node3D:
-	var g := Node3D.new()
-	parent.add_child(g)
-	var fur := Color(0.16, 0.13, 0.12)
-	var skin := Color(0.4, 0.3, 0.26)
-	var t := ball(g, Vector3(0, -0.45, 0.12), 0.27, fur)
-	t.scale = Vector3(1.2, 1.15, 0.8)
-	ball(g, Vector3(0, -0.45, -0.07), 0.16, skin)
-	var parts := [ball(g, Vector3(0, 0, 0.02), 0.18, fur), ball(g, Vector3(0, -0.04, -0.13), 0.11, skin)]
-	for x in [-0.06, 0.06]:
-		parts.append(ball(g, Vector3(x, 0.04, -0.16), 0.025, Color.BLACK))
-	if with_arms:
-		for x in [-0.4, 0.4]:
-			ball(g, Vector3(x * 0.85, -0.55, 0.05), 0.12, fur).scale.y = 2.2
-			ball(g, Vector3(x, -0.85, 0), 0.11, skin)
-	else:
-		# свою голову камера не видит
-		for part in parts:
-			part.layers = 2
-	return g
+# ---------- машины ----------
+func _cars() -> void:
+	var colors := [Color(0.85, 0.15, 0.15), Color(0.15, 0.4, 0.8), Color(0.95, 0.75, 0.1), Color(0.9, 0.9, 0.92), Color(0.2, 0.2, 0.24)]
+	var lanes := [[Vector3(0, 0, -10), Vector3(1, 0, 0)], [Vector3(0, 0, -14), Vector3(-1, 0, 0)],
+		[Vector3(0, 0, 34), Vector3(1, 0, 0)], [Vector3(0, 0, 30), Vector3(-1, 0, 0)],
+		[Vector3(-40, 0, 0), Vector3(0, 0, -1)], [Vector3(40, 0, 0), Vector3(0, 0, 1)]]
+	for i in range(12):
+		var lane: Array = lanes[i % 6]
+		var dir: Vector3 = lane[1]
+		var car := U.node(self, lane[0] + dir * (i * 31.0 - 180.0) * 0.5)
+		car.rotation.y = atan2(-dir.x, -dir.z)
+		var c: Color = colors[i % 5]
+		U.part(car, "box", Vector3(0, 0.55, 0), Vector3(1.7, 0.55, 3.6), c)
+		U.part(car, "box", Vector3(0, 1.05, 0.25), Vector3(1.55, 0.5, 1.9), c.lightened(0.15))
+		U.part(car, "box", Vector3(0, 1.08, 0.25), Vector3(1.58, 0.34, 1.7), Color(0.25, 0.4, 0.55))
+		var wheels := []
+		for x in [-0.86, 0.86]:
+			for z in [-1.2, 1.2]:
+				var w := U.node(car, Vector3(x, 0.34, z))
+				var tyre := U.part(w, "cyl", Vector3.ZERO, Vector3(0.66, 0.24, 0.66), Color(0.08, 0.08, 0.09))
+				tyre.rotation.z = PI / 2
+				U.part(w, "box", Vector3(x * 0.15, 0, 0), Vector3(0.02, 0.4, 0.1), Color(0.8, 0.8, 0.85))
+				wheels.append(w)
+		for x in [-0.55, 0.55]:
+			U.part(car, "box", Vector3(x, 0.6, -1.81), Vector3(0.35, 0.18, 0.03), Color(1, 0.95, 0.7), true)
+			U.part(car, "box", Vector3(x, 0.6, 1.81), Vector3(0.35, 0.14, 0.03), Color(1, 0.15, 0.1), true)
+		cars.append({"node": car, "dir": dir, "speed": 0.0, "wheels": wheels})
 
-func _player() -> void:
-	body = CharacterBody3D.new()
-	body.position = SPAWN
-	body.collision_layer = 2
-	body.collision_mask = 1
-	add_child(body)
-	body_shape = CollisionShape3D.new()
-	var s := SphereShape3D.new()
-	s.radius = 0.25
-	body_shape.shape = s
-	body.add_child(body_shape)
-	origin = XROrigin3D.new()
-	body.add_child(origin)
-	camera = XRCamera3D.new()
-	camera.position.y = 1.2
-	camera.cull_mask = 0xFFFFF & ~2
-	camera.far = 200.0
-	origin.add_child(camera)
-	for side in ["left_hand", "right_hand"]:
-		var c := XRController3D.new()
-		c.tracker = side
-		c.pose = &"grip"
-		origin.add_child(c)
-		var visual := Node3D.new()
-		add_child(visual)
-		ball(visual, Vector3.ZERO, 0.08, Color(0.4, 0.3, 0.26))
-		var arm := cone(self, Vector3.ZERO, 0.07, 0.09, 1.0, Color(0.16, 0.13, 0.12))
-		hands.append({"ctrl": c, "visual": visual, "arm": arm, "touch": false, "anchor": Vector3.ZERO, "grip": false})
-	torso = _gorilla(self, false)
+func _update_cars(delta: float) -> void:
+	for c in cars:
+		var car: Node3D = c["node"]
+		var dir: Vector3 = c["dir"]
+		var rel := player.camera.global_position - car.position
+		var ahead := rel.dot(dir)
+		var blocked := ahead > 0 and ahead < 7 and absf(rel.dot(dir.cross(Vector3.UP))) < 2.0 and rel.y < 3
+		c["speed"] = move_toward(c["speed"], 0.0 if blocked else 6.0, delta * (14.0 if blocked else 3.0))
+		car.position += dir * c["speed"] * delta
+		if car.position.dot(dir) > 100:
+			car.position -= dir * 200
+		for w in c["wheels"]:
+			w.rotate_x(-c["speed"] * delta / 0.33)
 
-func _physics_process(delta: float) -> void:
-	if playing:
-		_play_banana(delta)
-		return
-	body_shape.position = body.to_local(camera.global_position) + Vector3(0, -0.45, 0)
-	var space := get_world_3d().direct_space_state
-	var move := Vector3.ZERO
-	var count := 0
-	for h in hands:
-		var c: XRController3D = h["ctrl"]
-		var p := c.global_position
-		if not c.get_has_tracking_data():
-			h["touch"] = false
-		elif h["touch"]:
-			var diff: Vector3 = h["anchor"] - p
-			if diff.length() > 0.8:
-				h["touch"] = false
-			elif (p - h["anchor"]).dot(h["normal"]) > 0.06:
-				h["touch"] = false
-			else:
-				move += diff
-				count += 1
-		else:
-			var q := PhysicsRayQueryParameters3D.create(camera.global_position, p + (p - camera.global_position).normalized() * 0.07, 1)
-			var hit := space.intersect_ray(q)
-			if hit:
-				h["touch"] = true
-				h["normal"] = hit.normal
-				h["anchor"] = hit.position + hit.normal * 0.07
-				c.trigger_haptic_pulse("haptic", 0.0, 0.3, 0.05, 0.0)
-	if count > 0:
-		body.velocity = (move / count / delta).limit_length(MAX_SPEED)
-		body.move_and_slide()
-		for h in hands:
-			if h["touch"]:
-				h["last_vel"] = body.velocity
-	else:
-		body.velocity.y -= GRAVITY * delta
-		if body.is_on_floor():
-			body.velocity.x = move_toward(body.velocity.x, 0, 8 * delta)
-			body.velocity.z = move_toward(body.velocity.z, 0, 8 * delta)
-		body.move_and_slide()
-	# толчок при отрыве рук
-	for h in hands:
-		if not h["touch"] and h.has("last_vel"):
-			if count == 0:
-				body.velocity = (h["last_vel"] * JUMP_BOOST).limit_length(MAX_SPEED)
-			h.erase("last_vel")
-	if body.position.y < -5:
-		body.position = SPAWN
-		body.velocity = Vector3.ZERO
-
-func _process(delta: float) -> void:
-	_update_snow(delta)
-	var head := camera.global_position
-	torso.global_position = head
-	torso.rotation.y = camera.global_rotation.y
-	for i in range(2):
-		var h: Dictionary = hands[i]
-		var c: XRController3D = h["ctrl"]
-		var pos: Vector3 = h["anchor"] if h["touch"] else c.global_position
-		h["visual"].global_position = pos
-		var shoulder := torso.to_global(Vector3(-0.27 if i == 0 else 0.27, -0.3, 0.1))
-		var dir := pos - shoulder
-		var arm: MeshInstance3D = h["arm"]
-		if dir.length() > 0.05:
-			var y := dir.normalized()
-			var x := y.cross(Vector3.FORWARD if abs(y.z) < 0.9 else Vector3.RIGHT).normalized()
-			arm.global_transform = Transform3D(Basis(x, y * dir.length(), x.cross(y)), shoulder + dir * 0.5)
-		_hand_actions(h, c)
-	if quest_holder != null and not playing:
-		quest.global_position = quest_holder.global_position
-		if quest.global_position.distance_to(head) < 0.25:
-			_start_game()
-
-func _hand_actions(h: Dictionary, c: XRController3D) -> void:
-	var grip := c.is_button_pressed("grip_click")
-	if grip and not h["grip"] and not playing:
-		for g in gifts.duplicate():
-			if c.global_position.distance_to(g["node"].global_position) < 0.45:
-				_open_gift(g)
-				h["grip"] = true
-				return
-		if quest and c.global_position.distance_to(quest.global_position) < 0.35:
-			quest_holder = c
-	if not grip and quest_holder == c:
-		quest_holder = null
-	if playing and c.is_button_pressed("by_button"):
-		_stop_game()
-	h["grip"] = grip
-
-# ---------- игра внутри Quest 1: «Лови бананы» ----------
-func _start_game() -> void:
-	playing = true
-	quest_holder = null
-	quest.visible = false
-	score = 0
-	body.velocity = Vector3.ZERO
-	# отдельная арена высоко над городом
-	game_root = Node3D.new()
-	add_child(game_root)
-	var fwd := -camera.global_transform.basis.z
-	fwd.y = 0
-	fwd = fwd.normalized()
-	var right := fwd.cross(Vector3.UP)
-	game_root.global_transform = Transform3D(Basis(right, Vector3.UP, -fwd), camera.global_position)
-	var screen := SphereMesh.new()
-	screen.radius = 3.0
-	screen.height = 6.0
-	var dome := mesh(game_root, screen, Vector3.ZERO, Color.BLACK)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.05, 0.03, 0.15)
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.cull_mode = BaseMaterial3D.CULL_FRONT
-	dome.material_override = m
-	score_label = text(game_root, "", Vector3(0, 0.4, -1.5), 64)
-	_update_score()
-	for i in range(5):
-		var b := ball(game_root, Vector3.ZERO, 0.06, Color.YELLOW)
-		b.scale = Vector3(0.7, 1.8, 0.7)
-		_reset_banana(b)
-		b.position.y += i * 0.3
-		bananas.append(b)
-
-func _reset_banana(b: Node3D) -> void:
-	b.position = Vector3(randf_range(-0.5, 0.5), randf_range(0.5, 1.0), randf_range(-0.55, -0.3))
-
-func _update_score() -> void:
-	score_label.text = "ЛОВИ БАНАНЫ\nСчёт: %d\nB или Y — снять шлем" % score
-
-func _play_banana(delta: float) -> void:
-	for b in bananas:
-		b.position.y -= 0.45 * delta
-		for h in hands:
-			if b.global_position.distance_to(h["ctrl"].global_position) < 0.14:
-				score += 1
-				h["ctrl"].trigger_haptic_pulse("haptic", 0.0, 0.7, 0.08, 0.0)
-				_update_score()
-				_reset_banana(b)
-		if b.position.y < -0.9:
-			_reset_banana(b)
-
-func _stop_game() -> void:
-	playing = false
-	bananas.clear()
-	game_root.queue_free()
-	quest.visible = true
-	quest.global_position = Vector3(-2.5, 0.5, 1)
-	for h in hands:
-		h["touch"] = false
-		h.erase("last_vel")
+func _update_doors(delta: float) -> void:
+	var me := player.camera.global_position
+	for d in doors:
+		var near: bool = me.distance_to(d["center"]) < 3.5
+		for g in npcs:
+			near = near or g["root"].position.distance_to(d["center"]) < 2.0
+		d["open"] = move_toward(d["open"], 1.0 if near else 0.0, delta * 2.0)
+		for leaf in d["leaves"]:
+			leaf["node"].position.x = leaf["home"] + leaf["side"] * 1.45 * smoothstep(0.0, 1.0, d["open"])
 
 # ---------- снег ----------
 func _snow() -> void:
 	snow = MultiMesh.new()
 	snow.transform_format = MultiMesh.TRANSFORM_3D
 	var s := SphereMesh.new()
-	s.radius = 0.02
-	s.height = 0.04
+	s.radius = 0.018
+	s.height = 0.036
 	s.radial_segments = 4
 	s.rings = 2
-	s.material = mat(Color.WHITE)
+	s.material = U.mat(Color.WHITE, true)
 	snow.mesh = s
-	snow.instance_count = 700
-	for i in range(700):
-		flakes.append(Vector3(randf_range(-15, 15), randf_range(0, 10), randf_range(-15, 15)))
+	snow.instance_count = SNOW
+	for i in range(SNOW):
+		flakes.append(Vector3(randf_range(-14, 14), randf_range(0, 10), randf_range(-14, 14)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = snow
-	mi.custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 40, 200))
+	mi.custom_aabb = AABB(Vector3(-150, -5, -150), Vector3(300, 50, 300))
 	add_child(mi)
 
 func _update_snow(delta: float) -> void:
-	var center := camera.global_position
-	for i in range(flakes.size()):
+	var center := player.camera.global_position
+	for i in range(SNOW):
 		var f: Vector3 = flakes[i]
-		f.y -= (0.6 + (i % 5) * 0.1) * delta
+		f.y -= (0.55 + (i % 5) * 0.1) * delta
 		if f.y < 0:
 			f.y += 10
 		flakes[i] = f
-		var p := Vector3(center.x + f.x, f.y, center.z + f.z)
-		var indoors := absf(p.x) < 5.2 and p.z > -4.2 and p.z < 6.2 and p.y < 3.5
-		var hidden := indoors or playing
-		snow.set_instance_transform(i, Transform3D(Basis(), Vector3(0, -50, 0) if hidden else p))
+		var p := Vector3(center.x + f.x + sin(clock + i) * 0.25, f.y, center.z + f.z)
+		for box in indoor:
+			if box.has_point(p):
+				p.y = -50
+				break
+		snow.set_instance_transform(i, Transform3D(Basis(), p))
+
+func _process(delta: float) -> void:
+	clock += delta
+	_day(delta)
+	_update_npcs(delta)
+	_update_cars(delta)
+	_update_doors(delta)
+	_update_snow(delta)
