@@ -31,6 +31,8 @@ static func texture(kind: String) -> ImageTexture:
 			elif kind == "tile":
 				if x % 64 < 2 or y % 64 < 2:
 					v = 0.65
+			elif kind == "fur":
+				v = 0.78 + noise.get_noise_2d(x * 6.0, y * 1.5) * 0.25 + rng.randf_range(-0.12, 0.12)
 			elif kind == "snow":
 				v = 0.96 + noise.get_noise_2d(x, y) * 0.05
 			v = clampf(v, 0.0, 1.0)

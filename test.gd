@@ -49,7 +49,7 @@ func logic() -> void:
 			items.stop_game()
 	await wait(60)
 	items.money = 100000
-	for w in ["q1", "q2", "q3", "gun", "phone", "spinner", "burger", "fries", "fruit", "car_red", "car_blue", "house"]:
+	for w in ["q1", "q2", "q3", "gun", "phone", "spinner", "burger", "fries", "fruit", "car_red", "car_blue", "house", "pizza", "icecream", "juice", "phone_blue", "phone_gold"]:
 		items.buy(w, 10, Vector3(0, 1, 0))
 	await wait(30)
 	for g in items.grabs.duplicate():
@@ -70,6 +70,12 @@ func logic() -> void:
 	items.shoot(main.player.hands[0])
 	main.day_time = 0.0
 	await wait(30)
+	var h: Dictionary = main.player.hands[0]
+	h["grip"].position = Vector3(-0.25, 0.55, -0.1)  # рука опущена, голова на 1.2
+	var real_drop: float = main.player.camera.position.y - h["grip"].position.y
+	var head_height: float = main.player.camera.global_position.y
+	print("head ", head_height, " hand ", main.player.hand_pos(h).y)
+	assert(main.player.hand_pos(h).y < 0.1)
 	assert(main.player.position.y > -1.0)
 	print("player ", main.player.position)
 
@@ -87,6 +93,8 @@ func shots() -> void:
 		["ikea", Vector3(18, 3.2, -20), Vector3(18, 0.8, -34), 0.5],
 		["gorillas", Vector3(0, 1.4, 23.5), Vector3(0, 1.0, 26), 0.45],
 		["courier", Vector3(-50, 5, -2), Vector3(-64, 1, 14), 0.5],
+		["mall", Vector3(94, 3.4, 19), Vector3(94, 1.2, 2), 0.5],
+		["monkey", Vector3(83, 1.2, 4.0), Vector3(83, 0.75, 1.8), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
 	for v in views:
 		main.day_time = v[3]

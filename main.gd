@@ -158,6 +158,7 @@ func _city() -> void:
 	_shop(Vector3(62, 0, 6), Vector3(14, 4.5, 10), Color(0.25, 0.3, 0.4), "Автосалон")
 	_shop(Vector3(-62, 0, 22), Vector3(12, 4, 9), Color(0.2, 0.5, 0.55), "Агентство жилья")
 	_house(Vector3(62, 0, 22))
+	_mall(Vector3(94, 0, 10))
 	_mcdonalds(Vector3(-18, 0, -25))
 	_ikea(Vector3(18, 0, -29))
 	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
@@ -296,6 +297,21 @@ func _ikea(p: Vector3) -> void:
 	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
+func _mall(p: Vector3) -> void:
+	_room(p, Vector3(30, 7, 22), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78))
+	U.text(self, "ТЦ 2019", p + Vector3(0, 5.2, 11.2), 1.8, Color(1, 0.45, 0.1))
+	var titles := [["Фудкорт", Vector3(-11, 0, -7), Color(0.8, 0.25, 0.15)], ["Телефоны", Vector3(-3, 0, -9), Color(0.15, 0.4, 0.75)],
+		["Гаджеты VR", Vector3(5, 0, -9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 0), Color(0.1, 0.6, 0.35)]]
+	for t in titles:
+		var q: Vector3 = p + t[1]
+		wall(q + Vector3(0, 0.45, 0), Vector3(4, 0.9, 1.1), t[2], "wood")
+		U.text(self, t[0], q + Vector3(0, 2.7, -0.5), 0.5)
+		st("box", q + Vector3(0, 3.2, -0.5), Vector3(4.4, 0.18, 0.3), t[2], false, true)
+	for x in [-6.0, 0.0, 6.0]:
+		wall(p + Vector3(x, 0.7, 3), Vector3(1.4, 0.08, 1.4), Color(0.9, 0.9, 0.92))
+		st("cyl", p + Vector3(x, 0.35, 3), Vector3(0.15, 0.7, 0.15), Color(0.3, 0.3, 0.32))
+	tree(p + Vector3(-12, 0, 6), 1.8)
+
 # Новый дом: открывается после покупки (дверной проём закрыт щитом)
 var house_lock: StaticBody3D
 
@@ -389,7 +405,8 @@ func _update_npcs(delta: float) -> void:
 
 func _sellers() -> void:
 	var places := [Vector3(-18, 1.15, -30.2), Vector3(18, 1.15, -35.5), Vector3(-22.8, 1.15, 3.6), Vector3(17.2, 1.15, 3.6),
-		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 3.2), Vector3(58, 1.15, 2.8), Vector3(-65.4, 1.15, 19.2)]
+		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 3.2), Vector3(58, 1.15, 2.8), Vector3(-65.4, 1.15, 19.2),
+		Vector3(83, 1.15, 1.8), Vector3(91, 1.15, -0.2), Vector3(99, 1.15, -0.2), Vector3(105, 1.15, 8.8)]
 	for i in range(places.size()):
 		var g := U.gorilla(self, Color.from_hsv(i * 0.11, 0.55, 0.65))
 		g["root"].position = places[i]

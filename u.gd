@@ -1,4 +1,5 @@
 extends RefCounted
+const FX = preload("res://fx.gd")
 # Помощники для построения моделей. Статичная геометрия собирается в MultiMesh (мало draw calls).
 
 static var mats := {}
@@ -39,6 +40,18 @@ static func shape(kind: String) -> Mesh:
 			m = c
 		meshes[kind] = m
 	return meshes[kind]
+
+static func fur_mat(color: Color) -> StandardMaterial3D:
+	var key := "fur" + color.to_html()
+	if not mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.albedo_texture = FX.texture("fur")
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3.ONE * 4.0
+		m.roughness = 1.0
+		mats[key] = m
+	return mats[key]
 
 static func capsule(parent: Node, pos: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
 	var m := CapsuleMesh.new()
@@ -91,31 +104,45 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 	parent.add_child(l)
 	return l
 
-# Горилла без ног. Возвращает корень и части для анимации.
+# Горилла без ног (свой дизайн). Возвращает корень и части для анимации.
 static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 	var root := node(parent)
-	var skin := fur.lerp(Color(0.75, 0.6, 0.5), 0.45)
-	capsule(root, Vector3(0, -0.45, 0.08), 0.15, 0.56, fur)
-	part(root, "ball", Vector3(0, -0.28, 0.07), Vector3(0.48, 0.24, 0.27), fur)
+	var skin := Color(0.23, 0.19, 0.19).lerp(fur, 0.15)
+	var hair := fur_mat(fur)
+	capsule(root, Vector3(0, -0.47, 0.07), 0.115, 0.52, fur).material_override = hair
+	var chest := part(root, "ball", Vector3(0, -0.3, 0.07), Vector3(0.42, 0.22, 0.22), fur)
+	chest.material_override = hair
+	part(root, "cyl", Vector3(0, -0.2, 0.05), Vector3(0.22, 0.05, 0.2), Color(0.85, 0.1, 0.12))
+	part(root, "box", Vector3(0.05, -0.28, -0.06), Vector3(0.06, 0.15, 0.025), Color(0.85, 0.1, 0.12))
 	var head := node(root)
-	var bits := [
-		part(head, "ball", Vector3(0, 0, 0.02), Vector3(0.36, 0.38, 0.34), fur),
-		part(head, "ball", Vector3(0, -0.01, -0.11), Vector3(0.27, 0.24, 0.12), skin),
-		part(head, "ball", Vector3(0, -0.08, -0.15), Vector3(0.19, 0.12, 0.12), skin),
-		part(head, "box", Vector3(0, 0.07, -0.16), Vector3(0.24, 0.035, 0.05), fur),
+	var skull := part(head, "ball", Vector3(0, 0, 0.02), Vector3(0.3, 0.33, 0.3), fur)
+	skull.material_override = hair
+	var crest := capsule(head, Vector3(0, 0.16, 0.04), 0.045, 0.2, fur)
+	crest.material_override = hair
+	crest.rotation.x = PI / 2
+	var bits := [skull, crest,
+		part(head, "box", Vector3(0, 0.0, -0.11), Vector3(0.19, 0.12, 0.06), skin),
+		part(head, "box", Vector3(0, 0.065, -0.14), Vector3(0.23, 0.045, 0.05), skin.darkened(0.3)),
+		part(head, "ball", Vector3(0, -0.075, -0.13), Vector3(0.18, 0.11, 0.13), skin),
+		part(head, "box", Vector3(0, -0.095, -0.19), Vector3(0.09, 0.012, 0.015), Color.BLACK),
 	]
-	for x in [-0.065, 0.065]:
-		bits.append(part(head, "ball", Vector3(x, 0.03, -0.165), Vector3.ONE * 0.045, Color.BLACK))
-		bits.append(part(head, "ball", Vector3(x * 0.4, -0.06, -0.21), Vector3.ONE * 0.022, Color.BLACK))
-		bits.append(part(head, "ball", Vector3(x * 2.8, 0.02, 0.02), Vector3(0.07, 0.11, 0.07), skin))
+	for x in [-0.052, 0.052]:
+		bits.append(part(head, "ball", Vector3(x, 0.025, -0.14), Vector3(0.04, 0.028, 0.02), Color(1.0, 0.75, 0.2)))
+		bits.append(part(head, "ball", Vector3(x, 0.025, -0.151), Vector3.ONE * 0.017, Color.BLACK))
+		bits.append(part(head, "ball", Vector3(x * 0.4, -0.055, -0.19), Vector3.ONE * 0.018, Color.BLACK))
+		bits.append(part(head, "ball", Vector3(x * 3.0, 0.02, 0.03), Vector3(0.05, 0.08, 0.05), skin))
 	var arms := []
 	if own:
 		for b in bits:
 			b.layers = 2  # свою голову видит только камера телефона
 	else:
 		for side in [-1.0, 1.0]:
-			var arm := node(root, Vector3(side * 0.34, -0.3, 0.05))
-			capsule(arm, Vector3(side * 0.03, -0.26, 0), 0.055, 0.58, fur)
-			part(arm, "ball", Vector3(side * 0.06, -0.6, -0.03), Vector3(0.12, 0.11, 0.14), skin)
+			var arm := node(root, Vector3(side * 0.22, -0.3, 0.06))
+			var limb := capsule(arm, Vector3(side * 0.09, -0.27, 0), 0.052, 0.64, fur)
+			limb.material_override = hair
+			limb.rotation.z = side * 0.32
+			part(arm, "ball", Vector3(side * 0.18, -0.57, -0.01), Vector3(0.1, 0.12, 0.08), skin)
+			for k in range(3):
+				capsule(arm, Vector3(side * (0.15 + k * 0.03), -0.65, -0.02), 0.014, 0.08, skin)
 			arms.append(arm)
 	return {"root": root, "head": head, "arms": arms}

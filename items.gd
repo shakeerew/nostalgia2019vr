@@ -318,7 +318,7 @@ func _range() -> void:
 
 func shoot(h: Dictionary) -> void:
 	var aim: Node3D = h["aim"]
-	var from := aim.global_position
+	var from := player.hand_pos(h)
 	var dir := -aim.global_basis.z.normalized()
 	player.buzz(h, 0.9, 0.07)
 	FX.play(self, "shot", from, -6.0)
@@ -444,7 +444,7 @@ func _grab_input(h: Dictionary) -> void:
 		var found = null
 		var best := 99.0
 		for item in grabs:
-			var d := grip.global_position.distance_to(item["node"].global_position)
+			var d := player.hand_pos(h).distance_to(item["node"].global_position)
 			if item["hand"] == null and item["node"].visible and d < item["radius"] and d < best:
 				found = item
 				best = d
@@ -493,7 +493,7 @@ func _hold(delta: float) -> void:
 		if item == null:
 			continue
 		var node: Node3D = item["node"]
-		var pos: Vector3 = h["grip"].global_position
+		var pos: Vector3 = player.hand_pos(h)
 		if item["kind"] == "gun":
 			node.global_transform = Transform3D(h["aim"].global_basis.orthonormalized(), pos)
 		elif item["kind"] in ["phone", "spare_phone"]:
@@ -506,7 +506,7 @@ func _hold(delta: float) -> void:
 				node.rotate_object_local(Vector3.UP, fmod(clock * 14, TAU))
 		item["vel"] = (node.position - item["last"]) / maxf(delta, 0.001)
 		item["last"] = node.position
-		if game == "" and pos.distance_to(head) < 0.25:
+		if game == "" and h["grip"].global_position.distance_to(head) < 0.3:
 			if item["kind"] in LIBRARY:
 				item["hand"] = null
 				h["held"] = null
@@ -555,7 +555,7 @@ func _touch_buttons(delta: float) -> void:
 			var local := node.to_local(player.fingertip(h))
 			var half: Vector3 = b["half"]
 			var held_phone: bool = h["held"] != null and h["held"]["kind"] == "phone"
-			var inside := absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z and not held_phone and b["vr"] == (game != "")
+			var inside: bool = absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z and not held_phone and b["vr"] == (game != "")
 			if inside and not b["inside"][i] and b["wait"] == 0.0:
 				b["wait"] = 0.5
 				b["inside"][i] = true
@@ -599,6 +599,11 @@ func _shops() -> void:
 	_stand(Vector3(22, 1.0, 21), [["Мандарин", 40, "fruit"]])
 	_stand(Vector3(59, 1.0, 8), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
 	_stand(Vector3(-59, 1.0, 23), [["Новый дом", 5000, "house"]])
+	# торговый центр
+	_stand(Vector3(83, 1.0, 5), [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]])
+	_stand(Vector3(91, 1.0, 3), [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]])
+	_stand(Vector3(99, 1.0, 3), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
+	_stand(Vector3(105, 1.0, 12), [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]])
 	var desk := U.node(self, Vector3(-59, 1.0, 7))
 	button(desk, Vector3.ZERO, Vector3(0.5, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Взять заказ", start_job)
 	U.text(desk, "Отнеси посылку к зелёному столбу\nи положи там", Vector3(0, 0.4, 0), 0.09)
@@ -631,11 +636,8 @@ func buy(what: String, price: int, at: Vector3) -> void:
 		U.part(gun, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(0.2, 0.8, 0.3))
 		U.part(gun, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
 		_release(add_grab("gun", gun))
-	elif what == "phone":
-		var p := U.node(self, spot + Vector3(0, 0.2, 0))
-		U.part(p, "box", Vector3.ZERO, Vector3(0.2, 0.4, 0.03), Color(0.7, 0.2, 0.5))
-		U.part(p, "box", Vector3(0, 0, 0.017), Vector3(0.18, 0.36, 0.003), Color(0.2, 0.5, 0.8), true)
-		_release(add_grab("spare_phone", p))
+	elif what.begins_with("phone"):
+		_new_phone(what, spot)
 	elif what == "spinner":
 		var s := U.node(self, spot)
 		for i in range(3):
@@ -650,10 +652,34 @@ func buy(what: String, price: int, at: Vector3) -> void:
 			U.part(f, "box", Vector3.ZERO, Vector3(0.11, 0.1, 0.07), Color(0.8, 0.1, 0.1))
 			for k in range(6):
 				U.part(f, "box", Vector3(-0.04 + k * 0.016, 0.08, 0), Vector3(0.012, 0.1, 0.012), Color(1, 0.82, 0.2))
+		elif what == "pizza":
+			U.part(f, "cyl", Vector3.ZERO, Vector3(0.26, 0.03, 0.26), Color(0.95, 0.7, 0.25))
+			for k in range(5):
+				U.part(f, "cyl", Vector3(cos(k * 1.26) * 0.07, 0.02, sin(k * 1.26) * 0.07), Vector3(0.045, 0.012, 0.045), Color(0.75, 0.12, 0.1))
+		elif what == "icecream":
+			U.part(f, "cone", Vector3(0, -0.06, 0), Vector3(0.09, 0.14, 0.09), Color(0.85, 0.6, 0.3)).rotation.z = PI
+			U.part(f, "ball", Vector3(0, 0.05, 0), Vector3.ONE * 0.11, Color(1, 0.7, 0.8))
+		elif what == "juice":
+			U.part(f, "box", Vector3.ZERO, Vector3(0.08, 0.14, 0.06), Color(1, 0.6, 0.05))
+			U.part(f, "cyl", Vector3(0.02, 0.1, 0), Vector3(0.012, 0.08, 0.012), Color.WHITE)
 		else:
 			U.part(f, "ball", Vector3.ZERO, Vector3.ONE * 0.11, Color(1, 0.55, 0.05))
 		_release(add_grab("food", f))
 	_save()
+
+func _new_phone(kind: String, pos: Vector3) -> void:
+	var colors := {"phone": Color(0.7, 0.2, 0.5), "phone_blue": Color(0.1, 0.35, 0.8), "phone_gold": Color(0.9, 0.7, 0.25)}
+	var body: MeshInstance3D = phone.get_child(0)
+	body.material_override = U.mat(colors[kind])
+	for item in grabs + backpack:
+		if item["kind"] == "phone":
+			backpack.erase(item)
+			if not grabs.has(item):
+				grabs.append(item)
+			if item["hand"] == null:
+				phone.visible = true
+				phone.global_position = pos + Vector3(0, 0.2, 0)
+				_release(item)
 
 func _box(content: String, pos: Vector3) -> void:
 	var n := U.node(self, pos)

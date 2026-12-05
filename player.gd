@@ -6,6 +6,7 @@ const GRAVITY := 8.0
 const MAX_SPEED := 9.5
 const BOOST := 1.35
 const REACH := 0.07
+const ARM_LENGTH := 1.35
 const SPAWN := Vector3(0, 0.1, 2)
 
 var origin: XROrigin3D
@@ -64,6 +65,8 @@ func _ready() -> void:
 			"touch": false, "anchor": Vector3.ZERO, "normal": Vector3.UP,
 			"grip_down": false, "trigger_down": false, "held": null})
 	torso = U.gorilla(get_parent_node_3d(), fur, true)
+	for h in hands:
+		h["arm"].material_override = U.fur_mat(fur)
 
 func _finger(parent: Node3D, pos: Vector3, yaw: float) -> Array:
 	var skin := Color(0.42, 0.31, 0.27)
@@ -73,6 +76,15 @@ func _finger(parent: Node3D, pos: Vector3, yaw: float) -> Array:
 	var b := U.node(a, Vector3(0, 0, -0.052))
 	U.part(b, "ball", Vector3(0, 0, -0.022), Vector3(0.032, 0.032, 0.062), skin)
 	return [a, b]
+
+# виртуальная рука длиннее настоящей, считается от плеча
+func hand_pos(h: Dictionary) -> Vector3:
+	var head := camera.global_position
+	var right := camera.global_basis.x
+	right.y = 0
+	var shoulder: Vector3 = head + right.normalized() * (h["side"] * 0.2) + Vector3(0, -0.22, 0)
+	var real: Vector3 = h["grip"].global_position
+	return shoulder + (real - shoulder) * ARM_LENGTH
 
 func fingertip(h: Dictionary) -> Vector3:
 	return h["model"].to_global(Vector3(-h["side"] * 0.028, 0, -0.14))
@@ -90,14 +102,14 @@ func reset_motion() -> void:
 func _physics_process(delta: float) -> void:
 	if frozen:
 		return
-	shape_node.position = to_local(camera.global_position) + Vector3(0, -0.7, 0)
+	shape_node.position = to_local(camera.global_position) + Vector3(0, -0.5, 0)
 	_snap_turn()
 	var space := get_world_3d().direct_space_state
 	var move := Vector3.ZERO
 	var count := 0
 	for h in hands:
 		var grip: XRController3D = h["grip"]
-		var p := grip.global_position
+		var p := hand_pos(h)
 		if not grip.get_has_tracking_data():
 			h["touch"] = false
 			continue
@@ -172,7 +184,7 @@ func _process(delta: float) -> void:
 	torso["head"].global_basis = camera.global_basis
 	for h in hands:
 		var grip: XRController3D = h["grip"]
-		var pos: Vector3 = h["anchor"] if h["touch"] else grip.global_position
+		var pos: Vector3 = h["anchor"] if h["touch"] else hand_pos(h)
 		var model: Node3D = h["model"]
 		model.global_position = pos
 		var s: float = h["side"]
