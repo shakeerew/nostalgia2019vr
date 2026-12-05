@@ -23,6 +23,22 @@ func run() -> void:
 func logic() -> void:
 	DirAccess.remove_absolute("user://save.json")
 	var items = main.items
+	# палец, оставленный на кнопке, не нажимает следующую
+	items.set_process(false)
+	items.show_app("menu")
+	var hand: Dictionary = main.player.hands[1]
+	var orders: Node3D = items.buttons.filter(func(b): return b["node"].get_parent() == items.phone_page).back()["node"]
+	var tip_offset: Vector3 = main.player.fingertip(hand) - hand["model"].global_position
+	hand["model"].global_position = orders.global_position - tip_offset
+	items._touch_buttons(0.3)
+	assert(items.phone_app == "orders")
+	for i in range(20):
+		items._touch_buttons(0.3)
+	assert(items.job.is_empty())
+	print("buttons ok")
+	items.set_process(true)
+	assert(items.radios[0].stream != null)
+	items.next_track()
 	items.toggle_door()
 	items.tv_power()
 	items.tv_next()
@@ -57,7 +73,10 @@ func logic() -> void:
 			items.open_box(g)
 	items.show_app("orders")
 	items.accept_order()
-	await wait(10)
+	await create_timer(1.5).timeout
+	var height: float = items.job["item"]["node"].global_position.y
+	print("parcel height ", height)
+	assert(height > 0.55)
 	var before: int = items.money
 	var parcel: Dictionary = items.job["item"]
 	items.job["picked"] = true
@@ -108,7 +127,7 @@ func shots() -> void:
 		["courier", Vector3(-50, 5, -2), Vector3(-64, 1, 14), 0.5],
 		["mall", Vector3(94, 3.4, 19), Vector3(94, 1.2, 2), 0.5],
 		["monkey", Vector3(83, 1.2, 4.0), Vector3(83, 0.75, 1.8), 0.5],
-		["pickup", Vector3(-55, 2.2, 20), Vector3(-61, 0.8, 11), 0.5],
+		["pickup", Vector3(-60.5, 1.5, 9), Vector3(-59.3, 0.6, 4.5), 0.5],
 		["suburb", Vector3(-12, 6, 150), Vector3(10, 4, 185), 0.45],
 		["kiosk", Vector3(-13.5, 1.0, -25.5), Vector3(-12.4, 0.7, -28.6), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]

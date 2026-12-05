@@ -53,11 +53,13 @@ func _ready() -> void:
 		grip.position = Vector3(side * 0.3, 0.8, -0.3)
 		aim.position = grip.position
 		var model := U.node(get_parent_node_3d())
-		U.part(model, "ball", Vector3(0, 0, 0.02), Vector3(0.12, 0.08, 0.14), Color(0.45, 0.34, 0.3))
-		U.part(model, "ball", Vector3(0, 0.015, 0.04), Vector3(0.13, 0.08, 0.12), fur)
-		var index := _finger(model, Vector3(-side * 0.028, 0, -0.045), 0.0)
-		var middle := _finger(model, Vector3(side * 0.028, 0, -0.045), 0.0)
-		var thumb := _finger(model, Vector3(-side * 0.055, -0.01, 0.02), side * 0.8)
+		var skin := Color(0.42, 0.31, 0.27)
+		U.part(model, "ball", Vector3(0, 0, -0.005), Vector3(0.105, 0.056, 0.12), skin)
+		U.part(model, "ball", Vector3(0, 0.009, 0.01), Vector3(0.11, 0.058, 0.12), fur)
+		U.capsule(model, Vector3(0, 0, 0.065), 0.034, 0.11, fur).rotation.x = PI / 2
+		var index := _finger(model, Vector3(-side * 0.024, 0, -0.04), side * 0.05)
+		var middle := _finger(model, Vector3(side * 0.024, 0, -0.04), -side * 0.05)
+		var thumb := _finger(model, Vector3(-side * 0.036, -0.008, 0.018), side * 0.75)
 		var arm := U.part(get_parent_node_3d(), "cyl", Vector3.ZERO, Vector3.ONE, fur)
 		arm.mesh = U.shape("cyl")
 		hands.append({"side": side, "grip": grip, "aim": aim, "model": model, "arm": arm,
@@ -72,9 +74,10 @@ func _finger(parent: Node3D, pos: Vector3, yaw: float) -> Array:
 	var skin := Color(0.42, 0.31, 0.27)
 	var a := U.node(parent, pos)
 	a.rotation.y = yaw
-	U.part(a, "ball", Vector3(0, 0, -0.025), Vector3(0.036, 0.036, 0.07), skin)
+	U.capsule(a, Vector3(0, 0, -0.024), 0.0185, 0.086, skin).rotation.x = PI / 2
 	var b := U.node(a, Vector3(0, 0, -0.052))
-	U.part(b, "ball", Vector3(0, 0, -0.022), Vector3(0.032, 0.032, 0.062), skin)
+	U.part(b, "ball", Vector3.ZERO, Vector3.ONE * 0.0368, skin)
+	U.capsule(b, Vector3(0, 0, -0.022), 0.0172, 0.078, skin).rotation.x = PI / 2
 	return [a, b]
 
 # виртуальная рука длиннее настоящей, считается от плеча

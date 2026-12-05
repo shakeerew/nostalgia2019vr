@@ -5,7 +5,7 @@ const Player = preload("res://player.gd")
 const FX = preload("res://fx.gd")
 const NAMES := {"banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
 const LIBRARY := {"q1": ["banana", "bubbles"], "q2": ["banana", "shooter", "bubbles"], "q3": ["banana", "shooter", "boxing", "bubbles", "snow"]}
-const PICKUP := Vector3(-60, 0, 13.5)
+const PICKUP := Vector3(-59.5, 0, 4.5)
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
 var world: Node3D
@@ -53,6 +53,11 @@ var job: Dictionary = {}
 var drive: Node3D
 var my_cars: Array = []
 var has_house := false
+var latched := [false, false]
+var away := [0.0, 0.0]
+var press_wait := 0.0
+var radios: Array = []
+var track := 0
 
 func _ready() -> void:
 	_door()
@@ -62,6 +67,7 @@ func _ready() -> void:
 	_headset("q2", "Meta Quest 2 (витрина)", Vector3(16, 1.05, -34), Color(0.92, 0.92, 0.94))
 	_headset("q3", "Meta Quest 3 (витрина)", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
 	_shops()
+	_radios()
 	_load()
 	wallet = U.text(self, "", Vector3.ZERO, 0.035, Color(0.5, 1, 0.5))
 	wallet.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -374,7 +380,7 @@ func show_app(app: String) -> void:
 	if app == "orders":
 		U.text(phone_page, job_text(), Vector3(0, 0.05, 0.006), 0.017)
 		if job.is_empty():
-			_key(Vector3(0, -0.08, 0.004), Vector2(0.15, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
+			_key(Vector3(0.04, -0.065, 0.004), Vector2(0.1, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
 	elif app == "camera":
 		_screen(phone_view.get_texture(), Vector3(0, 0.025, 0.003), Vector2(0.19, 0.2375))
 		_key(Vector3(0.03, -0.125, 0.004), Vector2(0.08, 0.035), Color(0.85, 0.2, 0.2), "Снимок", take_photo)
@@ -537,26 +543,38 @@ func _fall(delta: float) -> void:
 			item["vel"] = Vector3.ZERO
 
 func _touch_buttons(delta: float) -> void:
-	for b in buttons.duplicate():
-		if not is_instance_valid(b["node"]):
-			buttons.erase(b)
-			continue
-		var node: Node3D = b["node"]
-		b["wait"] = maxf(b["wait"] - delta, 0.0)
-		for i in range(2):
-			var h: Dictionary = player.hands[i]
-			var local := node.to_local(player.fingertip(h))
+	press_wait = maxf(press_wait - delta, 0.0)
+	for i in range(2):
+		var h: Dictionary = player.hands[i]
+		var touched = null
+		var tip := player.fingertip(h)
+		var held_phone: bool = h["held"] != null and h["held"]["kind"] == "phone"
+		for b in buttons.duplicate():
+			if not is_instance_valid(b["node"]):
+				buttons.erase(b)
+				continue
+			var node: Node3D = b["node"]
+			if held_phone or not node.is_visible_in_tree() or b["vr"] != (game != ""):
+				continue
+			var local := node.to_local(tip)
 			var half: Vector3 = b["half"]
-			var held_phone: bool = h["held"] != null and h["held"]["kind"] == "phone"
-			var inside: bool = absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z and not held_phone and b["vr"] == (game != "")
-			if inside and not b["inside"][i] and b["wait"] == 0.0:
-				b["wait"] = 0.5
-				b["inside"][i] = true
-				player.buzz(h)
-				FX.play(self, "click", node.global_position)
-				b["action"].call()
-				return
-			b["inside"][i] = inside
+			if absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z:
+				touched = b
+				break
+		if touched == null:
+			away[i] += delta
+			if away[i] > 0.12:
+				latched[i] = false
+			continue
+		away[i] = 0.0
+		if latched[i] or press_wait > 0.0:
+			latched[i] = true
+			continue
+		latched[i] = true
+		press_wait = 0.25
+		player.buzz(h)
+		FX.play(self, "click", touched["node"].global_position)
+		touched["action"].call()
 
 func _process(delta: float) -> void:
 	clock += delta
@@ -599,8 +617,9 @@ func _shops() -> void:
 	# пункт выдачи заказов у офиса доставки
 	var desk := U.node(self, PICKUP)
 	U.part(desk, "box", Vector3(0, 0.25, 0), Vector3(1.8, 0.5, 0.8), Color(0.75, 0.5, 0.15))
-	U.text(desk, "ПУНКТ ВЫДАЧИ ЗАКАЗОВ\nЗаказ: приложение в телефоне\nили зелёная кнопка", Vector3(0, 1.45, 0), 0.13)
-	button(desk, Vector3(1.15, 0.7, 0), Vector3(0.4, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Заказ", start_job)
+	U.solid(desk, Vector3(0, 0.25, 0), Vector3(1.8, 0.5, 0.8))
+	U.text(desk, "ПУНКТ ВЫДАЧИ ЗАКАЗОВ\nЗаказ: приложение в телефоне\nили зелёная кнопка рядом", Vector3(0, 1.45, 0), 0.13)
+	button(desk, Vector3(1.15, 0.7, 0.2), Vector3(0.4, 0.22, 0.1), Color(0.15, 0.6, 0.25), "Заказ", start_job)
 	var bin := U.node(self, Vector3(14.5, 0.4, -20))
 	U.part(bin, "cyl", Vector3.ZERO, Vector3(0.7, 0.8, 0.7), Color(0.2, 0.35, 0.3))
 	U.text(bin, "Мусорка для коробок", Vector3(0, 0.65, 0), 0.09)
@@ -704,13 +723,13 @@ func start_job() -> void:
 	if not job.is_empty():
 		return
 	var index: int = randi() % world.drops.size()
-	var p := U.node(self, PICKUP + Vector3(0, 0.65, 0))
+	var p := U.node(self, PICKUP + Vector3(0, 0.62, 0))
 	U.part(p, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
 	U.part(p, "box", Vector3.ZERO, Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
 	var item := add_grab("parcel", p)
 	_release(item)
-	var beacon := U.node(self, PICKUP + Vector3(0, 0, -0.6))
-	U.part(beacon, "cyl", Vector3(0, 10, 0), Vector3(0.35, 16, 0.35), Color(0.2, 1, 0.4, 0.4), true)
+	var beacon := U.node(self, PICKUP + Vector3(0, 0, -0.9))
+	U.part(beacon, "cyl", Vector3(0, 10, 0), Vector3(0.2, 16, 0.2), Color(0.2, 1, 0.4, 0.4), true)
 	var pay: int = 150 + int(PICKUP.distance_to(world.drops[index]["point"])) * 3
 	var label := U.text(beacon, "ЗАБЕРИ ЗАКАЗ", Vector3(0, 2.4, 0), 0.2)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -849,3 +868,35 @@ func _load() -> void:
 			_unlock_house()
 		for c in data.get("cars", []):
 			_my_car(c)
+
+# ---------- радио ----------
+func _radios() -> void:
+	var places := [Vector3(2.8, 0.45, 5.4), Vector3(-12, 0.5, -20), Vector3(9, 0.5, -22), Vector3(88, 0.5, 16)]
+	for i in range(places.size()):
+		var r := U.node(self, places[i])
+		r.rotation.y = PI if i == 0 else 0.0
+		U.part(r, "box", Vector3.ZERO, Vector3(0.5, 0.28, 0.18), Color(0.55, 0.3, 0.15))
+		for x in [-0.14, 0.14]:
+			U.part(r, "cyl", Vector3(x, 0, 0.095), Vector3(0.17, 0.02, 0.17), Color(0.1, 0.1, 0.1)).rotation.x = PI / 2
+		button(r, Vector3(0, 0.2, 0), Vector3(0.22, 0.1, 0.1), Color(0.85, 0.6, 0.1), "Радио", next_track)
+		var speaker := AudioStreamPlayer3D.new()
+		speaker.max_distance = 18.0
+		speaker.volume_db = -8.0
+		r.add_child(speaker)
+		radios.append(speaker)
+		_tune(speaker, i)
+
+func _tune(speaker: AudioStreamPlayer3D, index: int) -> void:
+	var path := "res://music/track_%d.wav" % (index % 5)
+	if not ResourceLoader.exists(path):
+		return
+	var stream: AudioStreamWAV = load(path)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = int(stream.get_length() * stream.mix_rate)
+	speaker.stream = stream
+	speaker.play()
+
+func next_track() -> void:
+	track += 1
+	for i in range(radios.size()):
+		_tune(radios[i], i + track)

@@ -48,6 +48,10 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           SETTINGS
+      - name: Make radio music
+        run: |
+          python3 -c "import numpy" || pip install --break-system-packages numpy
+          python3 tools/make_music.py
       - name: Test the game
         run: |
           "$RUNNER_TEMP/godot" --headless --import || true

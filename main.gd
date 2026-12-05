@@ -64,8 +64,6 @@ func _ready() -> void:
 	_cars()
 	_snow()
 	FX.loop(self, "wind", Vector3(0, 6, -8), -22.0)
-	FX.loop(self, "music", Vector3(18, 3, -27), -8.0)
-	FX.loop(self, "music", Vector3(-3.5, 1.5, 4.5), -16.0)
 
 # ---------- статичная геометрия ----------
 func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := false, lit := false, tex := "") -> void:
@@ -100,7 +98,7 @@ func _flush_batches() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		var parts: PackedStringArray = key.split(":")
-		mm.mesh = U.shape(parts[0])
+		mm.mesh = U.low_shape(parts[0])
 		mm.instance_count = list.size()
 		for i in range(list.size()):
 			mm.set_instance_transform(i, list[i][0])

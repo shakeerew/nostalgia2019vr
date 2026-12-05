@@ -27,15 +27,15 @@ static func shape(kind: String) -> Mesh:
 			var s := SphereMesh.new()
 			s.radius = 0.5
 			s.height = 1.0
-			s.radial_segments = 24
-			s.rings = 12
+			s.radial_segments = 40
+			s.rings = 20
 			m = s
 		else:
 			var c := CylinderMesh.new()
 			c.top_radius = 0.0 if kind == "cone" else 0.5
 			c.bottom_radius = 0.5
 			c.height = 1.0
-			c.radial_segments = 20
+			c.radial_segments = 32
 			c.rings = 0
 			m = c
 		meshes[kind] = m
@@ -57,14 +57,27 @@ static func capsule(parent: Node, pos: Vector3, radius: float, height: float, co
 	var m := CapsuleMesh.new()
 	m.radius = radius
 	m.height = height
-	m.radial_segments = 20
-	m.rings = 6
+	m.radial_segments = 40
+	m.rings = 12
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.material_override = mat(color)
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
+
+# упрощённые копии для тысяч деталей города
+static func low_shape(kind: String) -> Mesh:
+	var key := "low_" + kind
+	if not meshes.has(key):
+		var m: Mesh = shape(kind).duplicate()
+		if m is SphereMesh:
+			m.radial_segments = 16
+			m.rings = 8
+		elif m is CylinderMesh:
+			m.radial_segments = 16
+		meshes[key] = m
+	return meshes[key]
 
 static func part(parent: Node, kind: String, pos: Vector3, size: Vector3, color: Color, unshaded := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -141,9 +154,9 @@ static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 			var limb := capsule(arm, Vector3(side * 0.09, -0.27, 0), 0.052, 0.64, fur)
 			limb.material_override = hair
 			limb.rotation.z = side * 0.32
-			part(arm, "ball", Vector3(side * 0.18, -0.57, -0.01), Vector3(0.1, 0.12, 0.08), skin)
+			part(arm, "ball", Vector3(side * 0.18, -0.57, -0.01), Vector3(0.1, 0.13, 0.075), skin)
 			for k in range(3):
-				capsule(arm, Vector3(side * (0.15 + k * 0.03), -0.65, -0.02), 0.014, 0.08, skin)
+				capsule(arm, Vector3(side * (0.158 + k * 0.022), -0.635, -0.012), 0.016, 0.095, skin)
 			arms.append(arm)
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			mi.visibility_range_end = 16.0 if mi.scale.x < 0.12 else 55.0
