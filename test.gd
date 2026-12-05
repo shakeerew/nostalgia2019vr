@@ -70,6 +70,9 @@ func logic() -> void:
 	items.shoot(main.player.hands[0])
 	main.day_time = 0.0
 	await wait(30)
+	main.player.global_position = Vector3(0, 0.3, -8)
+	main.player.reset_motion()
+	await create_timer(1.5).timeout
 	var h: Dictionary = main.player.hands[0]
 	h["grip"].position = Vector3(-0.25, 0.55, -0.1)  # рука опущена, голова на 1.2
 	var real_drop: float = main.player.camera.position.y - h["grip"].position.y
