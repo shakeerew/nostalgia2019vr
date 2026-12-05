@@ -2,7 +2,7 @@
 import os, wave
 import numpy as np
 
-RATE, SECONDS = 44100, 128
+RATE, SECONDS = 44100, 144
 os.makedirs("music", exist_ok=True)
 SCALE = [0, 2, 4, 7, 9]  # мажорная пентатоника
 CHORDS = [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]]
