@@ -156,12 +156,20 @@ func _physics_process(delta: float) -> void:
 			was_touching = false
 		velocity.y -= GRAVITY * delta
 		move_and_slide()
+		_bounce()
 		if is_on_floor():
 			velocity.x = move_toward(velocity.x, 0, 6 * delta)
 			velocity.z = move_toward(velocity.z, 0, 6 * delta)
 	if position.y < -5:
 		position = SPAWN
 		reset_motion()
+
+func _bounce() -> void:
+	var feet := camera.global_position + Vector3(0, -0.75, 0)
+	for area in get_parent_node_3d().trampolines:
+		if area.has_point(feet) and velocity.y <= 0.5 and is_on_floor():
+			velocity.y = 8.5
+			FX.play(get_parent_node_3d(), "open", feet, -8.0)
 
 # Поворот правым стиком на 30 градусов вокруг головы
 func _snap_turn() -> void:

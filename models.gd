@@ -1,0 +1,137 @@
+extends RefCounted
+# Модели вещей, мебели и машин. Одни и те же модели видят хозяин и другие игроки.
+const U = preload("res://u.gd")
+const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
+const LOOKS := ["phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
+	"sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
+
+static func build(look: String, parent: Node) -> Node3D:
+	var n := U.node(parent)
+	var wood := Color(0.72, 0.52, 0.3)
+	if look == "phone":
+		U.part(n, "box", Vector3.ZERO, Vector3(0.2, 0.4, 0.03), Color(0.1, 0.1, 0.13))
+		U.part(n, "box", Vector3(0, 0, 0.017), Vector3(0.18, 0.36, 0.003), Color(0.2, 0.45, 0.8), true)
+	elif look == "parcel":
+		U.part(n, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
+		U.part(n, "box", Vector3.ZERO, Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
+	elif look == "gun":
+		U.part(n, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(1, 0.5, 0.05))
+		U.part(n, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
+		U.part(n, "box", Vector3(0, 0.03, -0.22), Vector3(0.035, 0.035, 0.07), Color(0.2, 0.8, 1), true)
+	elif look == "spinner":
+		for i in range(3):
+			U.part(n, "ball", Vector3(cos(i * TAU / 3) * 0.09, 0, sin(i * TAU / 3) * 0.09), Vector3(0.12, 0.04, 0.12), Color(0.1, 0.85, 0.9))
+	elif look == "burger":
+		for k in range(3):
+			U.part(n, "ball" if k != 1 else "cyl", Vector3(0, (k - 1) * 0.04, 0), Vector3(0.17, 0.07 if k != 1 else 0.03, 0.17), Color(0.85, 0.55, 0.2) if k != 1 else Color(0.4, 0.2, 0.1))
+	elif look == "fries":
+		U.part(n, "box", Vector3.ZERO, Vector3(0.11, 0.1, 0.07), Color(0.8, 0.1, 0.1))
+		for k in range(6):
+			U.part(n, "box", Vector3(-0.04 + k * 0.016, 0.08, 0), Vector3(0.012, 0.1, 0.012), Color(1, 0.82, 0.2))
+	elif look == "pizza":
+		U.part(n, "cyl", Vector3.ZERO, Vector3(0.26, 0.03, 0.26), Color(0.95, 0.7, 0.25))
+		for k in range(5):
+			U.part(n, "cyl", Vector3(cos(k * 1.26) * 0.07, 0.02, sin(k * 1.26) * 0.07), Vector3(0.045, 0.012, 0.045), Color(0.75, 0.12, 0.1))
+	elif look == "icecream":
+		U.part(n, "cone", Vector3(0, -0.06, 0), Vector3(0.09, 0.14, 0.09), Color(0.85, 0.6, 0.3)).rotation.z = PI
+		U.part(n, "ball", Vector3(0, 0.05, 0), Vector3.ONE * 0.11, Color(1, 0.7, 0.8))
+	elif look == "juice":
+		U.part(n, "box", Vector3.ZERO, Vector3(0.08, 0.14, 0.06), Color(1, 0.6, 0.05))
+		U.part(n, "cyl", Vector3(0.02, 0.1, 0), Vector3(0.012, 0.08, 0.012), Color.WHITE)
+	elif look == "fruit":
+		U.part(n, "ball", Vector3.ZERO, Vector3.ONE * 0.11, Color(1, 0.55, 0.05))
+	elif look in ["q1", "q2", "q3"]:
+		var c := Color(0.1, 0.1, 0.11) if look == "q1" else Color(0.9, 0.9, 0.93)
+		U.part(n, "ball", Vector3.ZERO, Vector3(0.24, 0.13, 0.15), c)
+		U.part(n, "box", Vector3(0, 0, 0.07), Vector3(0.18, 0.09, 0.03), Color(0.15, 0.15, 0.16))
+		for x in [-0.11, 0.11]:
+			U.part(n, "box", Vector3(x, 0, 0.11), Vector3(0.02, 0.03, 0.14), Color(0.25, 0.25, 0.27))
+		U.part(n, "box", Vector3(0, 0, 0.18), Vector3(0.22, 0.03, 0.02), Color(0.25, 0.25, 0.27))
+		for x in [-0.065, 0.0, 0.065]:
+			U.part(n, "ball", Vector3(x, 0, -0.076), Vector3(0.025, 0.025, 0.012), Color.BLACK)
+	elif look.begins_with("box_"):
+		U.part(n, "box", Vector3.ZERO, Vector3(0.34, 0.2, 0.26), Color(0.95, 0.95, 0.97))
+		var lid := U.node(n, Vector3(0, 0.1, -0.13))
+		lid.name = "Lid"
+		U.part(lid, "box", Vector3(0, 0.015, 0.13), Vector3(0.35, 0.03, 0.27), Color(0.2, 0.4, 0.9))
+		U.text(n, {"box_q1": "Oculus Quest 1", "box_q2": "Meta Quest 2", "box_q3": "Meta Quest 3"}[look] + "\nдержи и жми триггер", Vector3(0, 0, 0.135), 0.032, Color.BLACK)
+	# мебель: начало координат на высоте half(look) над полом
+	elif look == "sofa":
+		var c := Color(0.2, 0.55, 0.55)
+		U.part(n, "box", Vector3(0, -0.15, 0), Vector3(1.7, 0.3, 0.75), c)
+		U.part(n, "box", Vector3(0, 0.18, -0.28), Vector3(1.7, 0.42, 0.2), c.darkened(0.15))
+		for x in [-0.78, 0.78]:
+			U.part(n, "box", Vector3(x, 0.04, 0), Vector3(0.16, 0.24, 0.75), c.darkened(0.25))
+	elif look == "chair" or look == "table":
+		var w := 0.5 if look == "chair" else 1.1
+		var h := 0.0 if look == "chair" else 0.28
+		U.part(n, "box", Vector3(0, h, 0), Vector3(w, 0.06, w * 0.75), wood)
+		for x in [-w * 0.42, w * 0.42]:
+			for z in [-w * 0.3, w * 0.3]:
+				U.part(n, "cyl", Vector3(x, (h - 0.3) / 2, z), Vector3(0.05, h + 0.3, 0.05), wood.darkened(0.2))
+		if look == "chair":
+			U.part(n, "box", Vector3(0, 0.3, -0.17), Vector3(0.5, 0.45, 0.05), wood)
+	elif look == "lamp":
+		U.part(n, "cyl", Vector3(0, -0.57, 0), Vector3(0.35, 0.05, 0.35), Color(0.2, 0.2, 0.22))
+		U.part(n, "cyl", Vector3.ZERO, Vector3(0.04, 1.15, 0.04), Color(0.2, 0.2, 0.22))
+		U.part(n, "cone", Vector3(0, 0.62, 0), Vector3(0.45, 0.3, 0.45), Color(1, 0.88, 0.6), true)
+	elif look == "shelf":
+		for x in [-0.42, 0.42]:
+			U.part(n, "box", Vector3(x, 0, 0), Vector3(0.05, 1.4, 0.3), wood)
+		for i in range(4):
+			U.part(n, "box", Vector3(0, -0.67 + i * 0.44, 0), Vector3(0.85, 0.05, 0.3), wood)
+			for k in range(4):
+				if i < 3:
+					U.part(n, "box", Vector3(-0.26 + k * 0.16, -0.5 + i * 0.44, 0), Vector3(0.1, 0.28, 0.2), Color.from_hsv((i * 4 + k) * 0.13, 0.6, 0.75))
+	elif look == "bed":
+		U.part(n, "box", Vector3(0, -0.08, 0), Vector3(1.1, 0.24, 1.9), wood)
+		U.part(n, "box", Vector3(0, 0.1, 0.05), Vector3(1.04, 0.16, 1.78), Color(0.35, 0.5, 0.85))
+		U.part(n, "box", Vector3(0, 0.22, -0.65), Vector3(0.8, 0.12, 0.38), Color.WHITE)
+		U.part(n, "box", Vector3(0, 0.2, -0.93), Vector3(1.1, 0.65, 0.07), wood.darkened(0.2))
+	elif look == "plant":
+		U.part(n, "cyl", Vector3(0, -0.22, 0), Vector3(0.34, 0.32, 0.34), Color(0.7, 0.35, 0.2))
+		for i in range(9):
+			U.part(n, "ball", Vector3(cos(i * 2.4) * 0.14, 0.05 + i * 0.045, sin(i * 2.4) * 0.14), Vector3(0.22, 0.14, 0.22), Color(0.1, 0.5 + (i % 3) * 0.08, 0.2))
+	return n
+
+static func half(look: String) -> float:
+	var heights := {"phone": 0.2, "sofa": 0.3, "chair": 0.3, "table": 0.31, "lamp": 0.6, "shelf": 0.7, "bed": 0.2, "plant": 0.38}
+	return heights.get(look, 0.1)
+
+# машина: кузов, наклонные стёкла, колёса с дисками, зеркала, фары. Нос смотрит в -Z.
+static func car(parent: Node, color: Color, open := false) -> Dictionary:
+	var n := U.node(parent)
+	var dark := Color(0.09, 0.09, 0.1)
+	var glass := Color(0.35, 0.55, 0.7, 0.55)
+	U.capsule(n, Vector3(-0.72, 0.55, 0), 0.16, 3.7, color).rotation.x = PI / 2
+	U.capsule(n, Vector3(0.72, 0.55, 0), 0.16, 3.7, color).rotation.x = PI / 2
+	U.part(n, "box", Vector3(0, 0.5, 0), Vector3(1.45, 0.36, 3.55), color)
+	U.part(n, "box", Vector3(0, 0.73, -1.25), Vector3(1.55, 0.14, 1.05), color).rotation.x = -0.08
+	U.part(n, "box", Vector3(0, 0.74, 1.4), Vector3(1.55, 0.18, 0.7), color)
+	U.part(n, "box", Vector3(0, 0.4, -1.84), Vector3(1.7, 0.22, 0.14), dark)
+	U.part(n, "box", Vector3(0, 0.4, 1.84), Vector3(1.7, 0.22, 0.14), dark)
+	U.part(n, "box", Vector3(0, 0.58, -1.87), Vector3(0.7, 0.14, 0.05), dark)
+	if not open:
+		U.part(n, "box", Vector3(0, 1.02, -0.55), Vector3(1.4, 0.04, 0.72), glass).rotation.x = 0.72
+		U.part(n, "box", Vector3(0, 1.02, 0.95), Vector3(1.4, 0.04, 0.62), glass).rotation.x = -0.82
+		U.part(n, "box", Vector3(0, 1.25, 0.2), Vector3(1.46, 0.09, 1.05), color)
+		U.part(n, "box", Vector3(0, 1.0, 0.2), Vector3(1.48, 0.4, 0.98), glass)
+		for x in [-0.74, 0.74]:
+			U.part(n, "box", Vector3(x, 1.01, 0.25), Vector3(0.05, 0.46, 0.08), color)
+	else:
+		U.part(n, "box", Vector3(0, 0.95, -0.7), Vector3(1.4, 0.34, 0.03), glass).rotation.x = 0.3
+	var wheels := []
+	for x in [-0.86, 0.86]:
+		U.part(n, "box", Vector3(x * 1.08, 0.88, -0.6), Vector3(0.18, 0.12, 0.1), color)
+		U.part(n, "box", Vector3(x * 0.99, 0.62, 0.25), Vector3(0.02, 0.05, 0.22), Color(0.8, 0.8, 0.85))
+		for z in [-1.2, 1.2]:
+			var w := U.node(n, Vector3(x, 0.36, z))
+			U.part(w, "cyl", Vector3.ZERO, Vector3(0.72, 0.24, 0.72), dark).rotation.z = PI / 2
+			U.part(w, "cyl", Vector3(signf(x) * 0.11, 0, 0), Vector3(0.44, 0.05, 0.44), Color(0.75, 0.77, 0.82)).rotation.z = PI / 2
+			for k in range(3):
+				U.part(w, "box", Vector3(signf(x) * 0.14, 0, 0), Vector3(0.02, 0.38, 0.06), Color(0.4, 0.42, 0.46)).rotation.x = k * PI / 3
+			wheels.append(w)
+	for x in [-0.55, 0.55]:
+		U.part(n, "ball", Vector3(x, 0.6, -1.84), Vector3(0.36, 0.17, 0.12), Color(1, 0.95, 0.75), true)
+		U.part(n, "box", Vector3(x, 0.62, 1.9), Vector3(0.36, 0.13, 0.03), Color(1, 0.12, 0.08), true)
+	return {"root": n, "wheels": wheels}

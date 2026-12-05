@@ -2,10 +2,12 @@ extends Node3D
 # Всё интерактивное: кнопки, дверь, телевизор, подарки, шлемы, телефон, тир.
 const U = preload("res://u.gd")
 const Player = preload("res://player.gd")
+const Models = preload("res://models.gd")
+const Phone = preload("res://phone.gd")
 const FX = preload("res://fx.gd")
 const NAMES := {"banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
 const LIBRARY := {"q1": ["banana", "bubbles"], "q2": ["banana", "shooter", "bubbles"], "q3": ["banana", "shooter", "boxing", "bubbles", "snow"]}
-const PICKUP := Vector3(-59.5, 0, 4.5)
+const PICKUP := Vector3(-59.5, 0, 7.5)
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
 var world: Node3D
@@ -24,16 +26,9 @@ var tv_screen: Node3D
 var tv_bits: Array = []
 var tv_title: Label3D
 
-var phone: Node3D
-var phone_page: Node3D
-var phone_app := "menu"
-var phone_view: SubViewport
-var phone_cam: Camera3D
-var selfie := false
-var photo: Texture2D
+var phones: Array = []
 var mole := 0
 var mole_score := 0
-var video_bits: Array = []
 
 var game := ""
 var game_root: Node3D
@@ -58,6 +53,11 @@ var away := [0.0, 0.0]
 var press_wait := 0.0
 var radios: Array = []
 var track := 0
+var guests := false
+var guest_label: Label3D
+var track_phone := -1
+var save_wait := 10.0
+var loaded := false
 
 func _ready() -> void:
 	_door()
@@ -68,7 +68,6 @@ func _ready() -> void:
 	_headset("q3", "Meta Quest 3 (витрина)", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
 	_shops()
 	_radios()
-	_load()
 	wallet = U.text(self, "", Vector3.ZERO, 0.035, Color(0.5, 1, 0.5))
 	wallet.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
@@ -82,7 +81,7 @@ func button(parent: Node, pos: Vector3, size: Vector3, color: Color, label: Stri
 	return b
 
 func add_grab(kind: String, node: Node3D, radius := 0.3) -> Dictionary:
-	var g := {"kind": kind, "node": node, "radius": radius, "hand": null, "fall": false, "vel": Vector3.ZERO, "last": node.position}
+	var g := {"kind": kind, "node": node, "radius": radius, "hand": null, "look": kind, "owned": false, "fall": false, "vel": Vector3.ZERO, "last": node.position}
 	grabs.append(g)
 	return g
 
@@ -149,6 +148,7 @@ func _gifts() -> void:
 			U.part(g, "ball", Vector3(x, 0.24, 0), Vector3(0.14, 0.08, 0.08), Color(1, 0.8, 0.15))
 		var item := add_grab("gift", g, 0.45)
 		item["content"] = d[2]
+		item["look"] = "parcel"
 	U.text(self, "Подарки: рука у коробки + grip", Vector3(0, 2.3, 5.8), 0.18, Color.WHITE, 180)
 
 func open_gift(item: Dictionary) -> void:
@@ -172,16 +172,32 @@ func open_gift(item: Dictionary) -> void:
 		add_grab("spinner", s)
 
 func _headset(kind: String, title: String, pos: Vector3, color: Color) -> void:
-	var n := U.node(self, pos)
-	U.part(n, "ball", Vector3.ZERO, Vector3(0.24, 0.13, 0.15), color)
-	U.part(n, "box", Vector3(0, 0, 0.07), Vector3(0.18, 0.09, 0.03), Color(0.15, 0.15, 0.16))
-	for x in [-0.11, 0.11]:
-		U.part(n, "box", Vector3(x, 0, 0.11), Vector3(0.02, 0.03, 0.14), Color(0.25, 0.25, 0.27))
-	U.part(n, "box", Vector3(0, 0, 0.18), Vector3(0.22, 0.03, 0.02), Color(0.25, 0.25, 0.27))
-	for x in [-0.065, 0.0, 0.065]:
-		U.part(n, "ball", Vector3(x, 0, -0.076), Vector3(0.025, 0.04 if kind == "q3" else 0.025, 0.012), Color.BLACK)
+	var n := Models.build(kind, self)
+	n.position = pos
 	U.text(n, title, Vector3(0, 0.22, 0), 0.05)
 	add_grab(kind, n)
+
+# вещь или мебель по названию модели
+func add_item(look: String, pos: Vector3, yaw := 0.0) -> Dictionary:
+	var n := Models.build(look, self)
+	n.position = pos
+	n.rotation.y = yaw
+	var kind := look
+	var radius := 0.3
+	if look in Models.FURNITURE:
+		kind = "furniture"
+		radius = 0.9
+	elif look in ["burger", "fries", "pizza", "icecream", "juice", "fruit"]:
+		kind = "food"
+	elif look.begins_with("box_"):
+		kind = "box"
+	var item := add_grab(kind, n, radius)
+	item["look"] = look
+	item["owned"] = true
+	if kind == "box":
+		item["content"] = look.trim_prefix("box_")
+		item["lid"] = n.get_node("Lid")
+	return item
 
 # ---------- VR: загрузка, меню, игры ----------
 func start_game(item: Dictionary) -> void:
@@ -328,102 +344,14 @@ func shoot(h: Dictionary) -> void:
 				get_tree().create_timer(3.0).timeout.connect(t.show)
 			break
 
-# ---------- телефон ----------
+# ---------- телефоны ----------
 func _phone() -> void:
-	phone = U.node(self, Vector3(-2.5, 0.66, 1))
-	U.part(phone, "box", Vector3(0, 0, -0.012), Vector3(0.22, 0.4, 0.018), Color(0.08, 0.08, 0.1))
-	phone_page = U.node(phone)
-	phone_view = SubViewport.new()
-	phone_view.size = Vector2i(256, 320)
-	phone_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(phone_view)
-	phone_cam = Camera3D.new()
-	phone_cam.far = 120.0
-	phone_view.add_child(phone_cam)
-	add_grab("phone", phone, 0.35)
-	U.text(self, "Телефон: grip, кнопки нажимай другой рукой", Vector3(-2.5, 1.12, 1), 0.06, Color.WHITE, 90)
-	show_app("menu")
-
-func _screen(tex: Texture2D, pos: Vector3, size: Vector2) -> void:
-	var q := MeshInstance3D.new()
-	var mesh := QuadMesh.new()
-	mesh.size = size
-	q.mesh = mesh
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_texture = tex
-	q.material_override = m
-	q.position = pos
-	phone_page.add_child(q)
-
-func _key(pos: Vector3, size: Vector2, color: Color, label: String, action: Callable) -> void:
-	button(phone_page, pos, Vector3(size.x, size.y, 0.008), color, label, action)
-
-func show_app(app: String) -> void:
-	phone_app = app
-	# убрать кнопки прошлой страницы
-	buttons = buttons.filter(func(b): return b["node"].get_parent() != phone_page)
-	for c in phone_page.get_children():
-		phone_page.remove_child(c)
-		c.queue_free()
-	video_bits.clear()
-	phone_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if app == "camera" else SubViewport.UPDATE_DISABLED
-	U.part(phone_page, "box", Vector3(0, 0, -0.002), Vector3(0.2, 0.37, 0.002), Color(0.12, 0.16, 0.3), true)
-	if app == "menu":
-		U.text(phone_page, "2019", Vector3(0, 0.14, 0.004), 0.04)
-		var apps := [["Камера", "camera"], ["Фото", "photos"], ["Игра", "game"], ["Видео", "video"]]
-		for i in range(4):
-			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.06 - (i / 2) * 0.09, 0.004), Vector2(0.082, 0.072), Color.from_hsv(i * 0.23, 0.65, 0.75), apps[i][0], show_app.bind(apps[i][1]))
-		_key(Vector3(0, -0.12, 0.004), Vector2(0.176, 0.05), Color(0.9, 0.55, 0.05), "Заказы", show_app.bind("orders"))
-		return
-	_key(Vector3(-0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.35, 0.35, 0.4), "Назад", show_app.bind("menu"))
-	if app == "orders":
-		U.text(phone_page, job_text(), Vector3(0, 0.05, 0.006), 0.017)
-		if job.is_empty():
-			_key(Vector3(0.04, -0.065, 0.004), Vector2(0.1, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
-	elif app == "camera":
-		_screen(phone_view.get_texture(), Vector3(0, 0.025, 0.003), Vector2(0.19, 0.2375))
-		_key(Vector3(0.03, -0.125, 0.004), Vector2(0.08, 0.035), Color(0.85, 0.2, 0.2), "Снимок", take_photo)
-		_key(Vector3(0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.2, 0.4, 0.7), "Селфи", flip_camera)
-	elif app == "photos":
-		if photo:
-			_screen(photo, Vector3(0, 0.025, 0.003), Vector2(0.19, 0.2375))
-		else:
-			U.text(phone_page, "Фото пока нет", Vector3(0, 0, 0.004), 0.022)
-	elif app == "game":
-		U.text(phone_page, "Лови банан: %d" % mole_score, Vector3(0, 0.145, 0.004), 0.022)
-		for i in range(9):
-			_key(Vector3(-0.062 + (i % 3) * 0.062, 0.08 - (i / 3) * 0.07, 0.004), Vector2(0.054, 0.058), Color(0.95, 0.8, 0.1) if i == mole else Color(0.25, 0.3, 0.45), "", tap_mole.bind(i))
-	elif app == "video":
-		U.text(phone_page, VIDEO_CHANNELS[tv_channel], Vector3(0, 0.15, 0.006), 0.02)
-		for i in range(10):
-			video_bits.append(U.part(phone_page, "ball", Vector3.ZERO, Vector3.ONE * 0.016, Color.from_hsv(i / 10.0, 0.7, 1), true))
-		_key(Vector3(0.045, -0.16, 0.004), Vector2(0.095, 0.035), Color(0.2, 0.4, 0.7), "Дальше", next_video)
-
-func accept_order() -> void:
-	start_job()
-	show_app.call_deferred("orders")
-
-func next_video() -> void:
-	tv_next()
-	show_app("video")
-
-func tap_mole(i: int) -> void:
-	if i == mole:
-		mole_score += 1
-		mole = (mole + 1 + randi() % 8) % 9
-		show_app.call_deferred("game")
-
-func flip_camera() -> void:
-	selfie = not selfie
-
-func take_photo() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	var img := phone_view.get_texture().get_image()
-	if img:
-		photo = ImageTexture.create_from_image(img)
-		show_app.call_deferred("photos")
+	for i in range(2):
+		var phone := Phone.new()
+		phone.setup(self, Vector3(-2.5, 0.66, 0.7 + i * 0.6), Color(0.08, 0.08, 0.1) if i == 0 else Color(0.7, 0.15, 0.2))
+		add_grab("phone", phone.body, 0.3)
+		phones.append(phone)
+	U.text(self, "Телефоны: grip, кнопки нажимай другой рукой", Vector3(-2.5, 1.12, 1), 0.06, Color.WHITE, 90)
 
 # ---------- обработка рук ----------
 func _behind(pos: Vector3) -> bool:
@@ -462,7 +390,7 @@ func _grab_input(h: Dictionary) -> void:
 	elif not down and h["held"] != null:
 		var item: Dictionary = h["held"]
 		h["held"] = null
-		if item["kind"] != "gun" and _behind(grip.global_position):
+		if item["kind"] not in ["gun", "furniture"] and _behind(grip.global_position):
 			store(item)
 		else:
 			var throw: Vector3 = item["vel"]
@@ -495,7 +423,12 @@ func _hold(delta: float) -> void:
 		var pos: Vector3 = player.hand_pos(h)
 		if item["kind"] == "gun":
 			node.global_transform = Transform3D(h["aim"].global_basis.orthonormalized(), pos)
-		elif item["kind"] in ["phone", "spare_phone"]:
+		elif item["kind"] == "furniture":
+			var ahead: Vector3 = -h["aim"].global_basis.z
+			ahead.y = 0
+			node.global_position = pos + ahead.normalized() * 0.7
+			node.rotation = Vector3(0, h["aim"].global_rotation.y, 0)
+		elif item["kind"] == "phone":
 			node.global_position = pos + Vector3(0, 0.2, 0)
 			if head.distance_to(node.global_position) > 0.05:
 				node.look_at(head, Vector3.UP, true)
@@ -524,7 +457,7 @@ func _fall(delta: float) -> void:
 		var node: Node3D = item["node"]
 		item["vel"] += Vector3(0, -8.0 * delta, 0)
 		var from := node.global_position
-		var half := 0.2 if item["kind"] == "phone" else 0.1
+		var half := Models.half(item["look"])
 		var to: Vector3 = from + item["vel"] * delta
 		var q := PhysicsRayQueryParameters3D.create(from, to + (to - from).normalized() * half, 1)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
@@ -587,16 +520,12 @@ func _process(delta: float) -> void:
 	if tv_on:
 		tv_title.text = VIDEO_CHANNELS[tv_channel]
 		_animate(tv_bits, tv_channel, 0.95, 0.45)
-	if phone_app == "video":
-		_animate(video_bits, tv_channel, 0.08, 0.11)
-	if phone_app == "camera":
-		var b := phone.global_basis.orthonormalized()
-		if selfie:
-			phone_cam.global_transform = Transform3D(b.rotated(b.y, PI), phone.global_position + b.z * 0.03)
-			phone_cam.cull_mask = 0xFFFFF
-		else:
-			phone_cam.global_transform = Transform3D(b, phone.global_position - b.z * 0.06)
-			phone_cam.cull_mask = 0xFFFFF & ~2
+	for phone in phones:
+		phone.update()
+	save_wait -= delta
+	if save_wait <= 0.0:
+		save_wait = 10.0
+		_save()
 	if game != "":
 		_play(delta)
 
@@ -604,16 +533,22 @@ func _process(delta: float) -> void:
 func _shops() -> void:
 	_stand(Vector3(-12.4, 0.65, -28.6), [["Бургер", 100, "burger"], ["Картошка", 70, "fries"]])
 	_stand(Vector3(13.4, 0.65, -33.4), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
-	_stand(Vector3(-20.6, 0.65, 4.9), [["Бластер", 300, "gun"]])
-	_stand(Vector3(19.4, 0.65, 4.9), [["Телефон", 800, "phone"]])
+	_stand(Vector3(-20.6, 0.65, 7.1), [["Бластер", 300, "gun"]], PI)
+	_stand(Vector3(19.4, 0.65, 7.1), [["Телефон", 800, "phone"]], PI)
 	_stand(Vector3(-20.6, 0.65, 18.9), [["Спиннер", 150, "spinner"]])
 	_stand(Vector3(19.4, 0.65, 18.9), [["Мандарин", 40, "fruit"]])
-	_stand(Vector3(60.4, 0.65, 4.6), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
+	_stand(Vector3(60.4, 0.65, 7.4), [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]], PI)
 	_stand(Vector3(-63.0, 0.65, 20.7), [["Новый дом", 5000, "house"]])
-	_stand(Vector3(83.0, 0.65, 4.4), [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]])
-	_stand(Vector3(91.0, 0.65, 2.4), [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]])
-	_stand(Vector3(99.0, 0.65, 2.4), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
-	_stand(Vector3(105.0, 0.65, 11.4), [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]])
+	_stand(Vector3(83.0, 0.65, 15.6), [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]], PI)
+	_stand(Vector3(91.0, 0.65, 17.6), [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]], PI)
+	_stand(Vector3(99.0, 0.65, 17.6), [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]], PI)
+	_stand(Vector3(105.0, 0.65, 8.6), [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]], PI)
+	_stand(Vector3(10, 0.9, -24), [["Диван", 400, "sofa"], ["Стул", 100, "chair"], ["Стол", 200, "table"], ["Лампа", 150, "lamp"]])
+	_stand(Vector3(26, 0.9, -24), [["Шкаф", 300, "shelf"], ["Кровать", 600, "bed"], ["Цветок", 80, "plant"]])
+	for spot in [Vector3(2.2, 1.0, -3.8), Vector3(60.0, 1.0, 28.4)]:
+		var panel := U.node(self, spot)
+		button(panel, Vector3.ZERO, Vector3(0.45, 0.25, 0.08), Color(0.5, 0.2, 0.6), "Гости: вкл/выкл", toggle_guests)
+	guest_label = U.text(self, "Гости: нельзя", Vector3(2.2, 1.35, -3.8), 0.09)
 	# пункт выдачи заказов у офиса доставки
 	var desk := U.node(self, PICKUP)
 	U.part(desk, "box", Vector3(0, 0.25, 0), Vector3(1.8, 0.5, 0.8), Color(0.75, 0.5, 0.15))
@@ -625,8 +560,9 @@ func _shops() -> void:
 	U.text(bin, "Мусорка для коробок", Vector3(0, 0.65, 0), 0.09)
 	set_meta("bin", bin.position)
 
-func _stand(pos: Vector3, goods: Array) -> void:
+func _stand(pos: Vector3, goods: Array, yaw := 0.0) -> void:
 	var n := U.node(self, pos)
+	n.rotation.y = yaw
 	U.part(n, "box", Vector3(0, 0.3 - goods.size() * 0.09, -0.08), Vector3(0.72, goods.size() * 0.18 + 0.08, 0.07), Color(0.16, 0.17, 0.2))
 	U.part(n, "box", Vector3(0, -0.45, -0.1), Vector3(0.12, 0.6, 0.08), Color(0.16, 0.17, 0.2))
 	U.text(n, "САМООБСЛУЖИВАНИЕ", Vector3(0, 0.3 + goods.size() * 0.07, 0), 0.07)
@@ -641,91 +577,53 @@ func buy(what: String, price: int, at: Vector3) -> void:
 	FX.play(self, "coin", at)
 	var spot := at + Vector3(0.7, 0.1, 0.3)
 	if what in LIBRARY:
-		_box(what, spot)
+		_release(add_item("box_" + what, spot))
 	elif what == "house":
 		_unlock_house()
 	elif what.begins_with("car"):
 		_my_car(what)
-	elif what == "gun":
-		var gun := U.node(self, spot)
-		U.part(gun, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(0.2, 0.8, 0.3))
-		U.part(gun, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
-		_release(add_grab("gun", gun))
 	elif what.begins_with("phone"):
 		_new_phone(what, spot)
-	elif what == "spinner":
-		var s := U.node(self, spot)
-		for i in range(3):
-			U.part(s, "ball", Vector3(cos(i * TAU / 3) * 0.09, 0, sin(i * TAU / 3) * 0.09), Vector3(0.12, 0.04, 0.12), Color(1, 0.3, 0.6))
-		_release(add_grab("spinner", s))
+	elif what in Models.FURNITURE:
+		_release(add_item(what, at + Vector3(1.4, 0.8, 1.2)))
 	else:
-		var f := U.node(self, spot)
-		if what == "burger":
-			for k in range(3):
-				U.part(f, "ball" if k != 1 else "cyl", Vector3(0, (k - 1) * 0.04, 0), Vector3(0.17, 0.07 if k != 1 else 0.03, 0.17), Color(0.85, 0.55, 0.2) if k != 1 else Color(0.4, 0.2, 0.1))
-		elif what == "fries":
-			U.part(f, "box", Vector3.ZERO, Vector3(0.11, 0.1, 0.07), Color(0.8, 0.1, 0.1))
-			for k in range(6):
-				U.part(f, "box", Vector3(-0.04 + k * 0.016, 0.08, 0), Vector3(0.012, 0.1, 0.012), Color(1, 0.82, 0.2))
-		elif what == "pizza":
-			U.part(f, "cyl", Vector3.ZERO, Vector3(0.26, 0.03, 0.26), Color(0.95, 0.7, 0.25))
-			for k in range(5):
-				U.part(f, "cyl", Vector3(cos(k * 1.26) * 0.07, 0.02, sin(k * 1.26) * 0.07), Vector3(0.045, 0.012, 0.045), Color(0.75, 0.12, 0.1))
-		elif what == "icecream":
-			U.part(f, "cone", Vector3(0, -0.06, 0), Vector3(0.09, 0.14, 0.09), Color(0.85, 0.6, 0.3)).rotation.z = PI
-			U.part(f, "ball", Vector3(0, 0.05, 0), Vector3.ONE * 0.11, Color(1, 0.7, 0.8))
-		elif what == "juice":
-			U.part(f, "box", Vector3.ZERO, Vector3(0.08, 0.14, 0.06), Color(1, 0.6, 0.05))
-			U.part(f, "cyl", Vector3(0.02, 0.1, 0), Vector3(0.012, 0.08, 0.012), Color.WHITE)
-		else:
-			U.part(f, "ball", Vector3.ZERO, Vector3.ONE * 0.11, Color(1, 0.55, 0.05))
-		_release(add_grab("food", f))
+		_release(add_item(what, spot))
 	_save()
 
+# купленный телефон: следующий из двух перекрашивается и приносится к кассе
 func _new_phone(kind: String, pos: Vector3) -> void:
 	var colors := {"phone": Color(0.7, 0.2, 0.5), "phone_blue": Color(0.1, 0.35, 0.8), "phone_gold": Color(0.9, 0.7, 0.25)}
-	var body: MeshInstance3D = phone.get_child(0)
-	body.material_override = U.mat(colors[kind])
+	track_phone = (track_phone + 1) % phones.size()
+	var phone = phones[track_phone]
+	phone.set_color(colors[kind])
 	for item in grabs + backpack:
-		if item["kind"] == "phone":
-			backpack.erase(item)
-			if not grabs.has(item):
+		if item["node"] == phone.body and item["hand"] == null:
+			if backpack.has(item):
+				backpack.erase(item)
 				grabs.append(item)
-			if item["hand"] == null:
-				phone.visible = true
-				phone.global_position = pos + Vector3(0, 0.2, 0)
-				_release(item)
-
-func _box(content: String, pos: Vector3) -> void:
-	var n := U.node(self, pos)
-	U.part(n, "box", Vector3.ZERO, Vector3(0.34, 0.2, 0.26), Color(0.95, 0.95, 0.97))
-	var lid := U.node(n, Vector3(0, 0.1, -0.13))
-	U.part(lid, "box", Vector3(0, 0.015, 0.13), Vector3(0.35, 0.03, 0.27), Color(0.2, 0.4, 0.9))
-	var names := {"q1": "Oculus Quest 1", "q2": "Meta Quest 2", "q3": "Meta Quest 3"}
-	U.text(n, names[content] + "\nдержи и жми триггер", Vector3(0, 0, 0.135), 0.032, Color.BLACK)
-	var item := add_grab("box", n)
-	item["content"] = content
-	item["lid"] = lid
-	_release(item)
+			phone.body.visible = true
+			phone.body.global_position = pos + Vector3(0, 0.2, 0)
+			_release(item)
 
 func open_box(item: Dictionary) -> void:
 	if item["content"] == "":
 		return
 	var kind: String = item["content"]
 	item["content"] = ""
+	item["look"] = "parcel"
+	item["owned"] = false
 	var tween := create_tween()
 	tween.tween_property(item["lid"], "rotation:x", -2.0, 0.5).set_trans(Tween.TRANS_BACK)
 	var pos: Vector3 = item["node"].global_position + Vector3(0, 0.3, 0)
 	FX.play(self, "open", pos)
-	_headset(kind, {"q1": "Quest 1", "q2": "Quest 2", "q3": "Quest 3"}[kind], pos, Color(0.12, 0.12, 0.14) if kind == "q1" else Color(0.9, 0.9, 0.93))
+	add_item(kind, pos)
 
 func start_job() -> void:
 	if not job.is_empty():
 		return
 	var index: int = randi() % world.drops.size()
-	var p := U.node(self, PICKUP + Vector3(0, 0.62, 0))
-	U.part(p, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
-	U.part(p, "box", Vector3.ZERO, Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
+	var p := Models.build("parcel", self)
+	p.position = PICKUP + Vector3(0, 0.62, 0)
 	var item := add_grab("parcel", p)
 	_release(item)
 	var beacon := U.node(self, PICKUP + Vector3(0, 0, -0.9))
@@ -787,15 +685,9 @@ func _take_parcel() -> void:
 
 func _my_car(kind: String) -> void:
 	my_cars.append(kind)
-	var car := U.node(self, Vector3(54 if kind == "car_red" else 70, 0, 15))
+	var car := U.node(self, Vector3(54 if kind == "car_red" else 70, 0, -4))
 	car.rotation.y = PI / 2
-	var c := Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85)
-	U.part(car, "box", Vector3(0, 0.45, 0), Vector3(1.7, 0.4, 3.4), c)
-	U.part(car, "box", Vector3(0, 0.8, -1.2), Vector3(1.6, 0.3, 0.9), c.lightened(0.1))
-	U.part(car, "box", Vector3(0, 0.8, 1.4), Vector3(1.6, 0.3, 0.5), c)
-	for x in [-0.86, 0.86]:
-		for z in [-1.1, 1.1]:
-			U.part(car, "cyl", Vector3(x, 0.34, z), Vector3(0.66, 0.24, 0.66), Color(0.08, 0.08, 0.09)).rotation.z = PI / 2
+	Models.car(car, Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85), true)
 	button(car, Vector3(0.93, 0.95, 0), Vector3(0.3, 0.2, 0.06), Color(0.2, 0.7, 0.3), "", enter_car.bind(car)).rotation.y = PI / 2
 	button(car, Vector3(0, 0.95, -0.55), Vector3(0.24, 0.12, 0.05), Color(0.9, 0.5, 0.1), "Выйти", exit_car)
 	U.text(car, "Моя машина: кнопка на двери", Vector3(0, 1.8, 0), 0.12).billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -852,51 +744,76 @@ func _economy(delta: float) -> void:
 			FX.play(self, "drop", bin)
 	_update_job()
 
-# сохраняются деньги, дом и машины
+func toggle_guests() -> void:
+	guests = not guests
+	guest_label.text = "Гости: можно" if guests else "Гости: нельзя"
+
+# ---------- сохранение: деньги, дом, машины, вещи, мебель, место игрока ----------
+const SAVE := "user://save.json"
+
+func _v(p: Vector3) -> Array:
+	return [p.x, p.y, p.z]
+
 func _save() -> void:
-	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if not loaded:
+		return
+	var things := []
+	var gifts := []
+	var phone_places := []
+	for item in grabs + backpack:
+		var bag := backpack.has(item)
+		if item["kind"] == "gift":
+			gifts.append(item["content"])
+		elif item["owned"]:
+			things.append({"look": item["look"], "pos": _v(item["node"].global_position), "yaw": item["node"].rotation.y, "bag": bag})
+	for phone in phones:
+		var bag := backpack.any(func(i): return i["node"] == phone.body)
+		var color: Color = phone.body.get_child(0).material_override.albedo_color
+		phone_places.append({"pos": _v(phone.body.global_position), "bag": bag, "color": color.to_html()})
+	var spot: Vector3 = return_pos if game != "" else player.global_position
+	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "house": has_house, "cars": my_cars}))
+		f.store_string(JSON.stringify({"money": money, "house": has_house, "cars": my_cars, "things": things,
+			"gifts": gifts, "phones": phone_places, "player": _v(spot), "day": world.day_time}))
 
-func _load() -> void:
-	if not FileAccess.file_exists("user://save.json"):
+func _vec(a) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+func load_game() -> void:
+	loaded = true
+	if not FileAccess.file_exists(SAVE):
 		return
-	var data = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	if data is Dictionary:
-		money = int(data.get("money", 500))
-		if data.get("house", false):
-			_unlock_house()
-		for c in data.get("cars", []):
-			_my_car(c)
-
-# ---------- радио ----------
-func _radios() -> void:
-	var places := [Vector3(2.8, 0.45, 5.4), Vector3(-12, 0.5, -20), Vector3(9, 0.5, -22), Vector3(88, 0.5, 16)]
-	for i in range(places.size()):
-		var r := U.node(self, places[i])
-		r.rotation.y = PI if i == 0 else 0.0
-		U.part(r, "box", Vector3.ZERO, Vector3(0.5, 0.28, 0.18), Color(0.55, 0.3, 0.15))
-		for x in [-0.14, 0.14]:
-			U.part(r, "cyl", Vector3(x, 0, 0.095), Vector3(0.17, 0.02, 0.17), Color(0.1, 0.1, 0.1)).rotation.x = PI / 2
-		button(r, Vector3(0, 0.2, 0), Vector3(0.22, 0.1, 0.1), Color(0.85, 0.6, 0.1), "Радио", next_track)
-		var speaker := AudioStreamPlayer3D.new()
-		speaker.max_distance = 18.0
-		speaker.volume_db = -8.0
-		r.add_child(speaker)
-		radios.append(speaker)
-		_tune(speaker, i)
-
-func _tune(speaker: AudioStreamPlayer3D, index: int) -> void:
-	var path := "res://music/track_%d.wav" % (index % 5)
-	if not ResourceLoader.exists(path):
+	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if not data is Dictionary:
 		return
-	var stream: AudioStreamWAV = load(path)
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_end = int(stream.get_length() * stream.mix_rate)
-	speaker.stream = stream
-	speaker.play()
+	money = int(data.get("money", 500))
+	if data.get("house", false):
+		_unlock_house()
+	for c in data.get("cars", []):
+		_my_car(c)
+	if data.has("gifts"):
+		for item in grabs.duplicate():
+			if item["kind"] == "gift" and not item["content"] in data["gifts"]:
+				grabs.erase(item)
+				item["node"].queue_free()
+	for thing in data.get("things", []):
+		if thing["look"] in Models.LOOKS:
+			var item := add_item(thing["look"], _vec(thing["pos"]), thing["yaw"])
+			if thing["bag"]:
+				store(item)
+	var saved_phones: Array = data.get("phones", [])
+	for i in range(mini(saved_phones.size(), phones.size())):
+		var body: Node3D = phones[i].body
+		phones[i].set_color(Color.html(saved_phones[i]["color"]))
+		var item: Dictionary = grabs.filter(func(g): return g["node"] == body)[0]
+		if saved_phones[i]["bag"]:
+			store(item)
+		else:
+			body.position = _vec(saved_phones[i]["pos"])
+	if data.has("player"):
+		player.global_position = _vec(data["player"]) + Vector3(0, 0.3, 0)
+	world.day_time = float(data.get("day", 0.3))
 
-func next_track() -> void:
-	track += 1
-	for i in range(radios.size()):
-		_tune(radios[i], i + track)
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save()

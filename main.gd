@@ -5,8 +5,10 @@ const Player = preload("res://player.gd")
 const Items = preload("res://items.gd")
 const Life = preload("res://life.gd")
 const Net = preload("res://net.gd")
+const Places = preload("res://places.gd")
+const Models = preload("res://models.gd")
 const FX = preload("res://fx.gd")
-const DAY_LENGTH := 300.0
+const DAY_LENGTH := 1200.0
 const SNOW := 800
 
 var player: Player
@@ -17,6 +19,8 @@ var doors: Array = []
 var npcs: Array = []
 var cars: Array = []
 var towers: Array = []
+var trampolines: Array = []
+var places: Node3D
 var drops: Array = []  # квартиры и дома для доставки
 var wave_time := 0.0
 var _flush_later: Node3D
@@ -24,7 +28,7 @@ var last_hands := [Vector3.ZERO, Vector3.ZERO]
 # участки под магазинами (x, z, ширина, глубина), там нельзя строить высотки
 const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10, 8), Rect2(15, 2, 10, 8),
 	Rect2(-25, 16, 10, 8), Rect2(15, 16, 10, 8), Rect2(-68, 1.5, 12, 16), Rect2(52, -1, 22, 18), Rect2(-68, 17.5, 12, 9),
-	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(-6, -5, 12, 12)]
+	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12)]
 const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
 var env: Environment
@@ -58,8 +62,15 @@ func _ready() -> void:
 	items.world = self
 	items.player = player
 	add_child(items)
+	places = Places.new()
+	places.world = self
+	add_child(places)
+	places.build()
+	items.load_game()
 	var net := Net.new()
 	net.player = player
+	net.items = items
+	net.world = self
 	add_child(net)
 	add_child(_flush_later)  # сугробы добавляются до сборки статики
 	_flush_batches()
@@ -229,6 +240,10 @@ func _city() -> void:
 		towers.append(Rect2(p.x - 6.5, p.z - 6, 13, 12))
 	U.text(self, "С НОВЫМ 2019 ГОДОМ!", Vector3(0, 9, -34), 2.4, Color(1, 0.85, 0.2))
 
+func unlock_for_guest() -> void:
+	if is_instance_valid(house_lock):
+		house_lock.queue_free()
+
 func _drop(p: Vector3, yaw: float, kind: String) -> void:
 	var root := U.node(self, p)
 	root.rotation.y = yaw  # локальный +Z смотрит на улицу
@@ -291,9 +306,9 @@ func tree(p: Vector3, k: float) -> void:
 	st("ball", p + Vector3(0, 2.0, 0) * k, Vector3.ONE * 0.18 * k, Color(1, 0.85, 0.2))
 
 # Полое здание со входом и раздвижными дверями. Фасад смотрит в +Z.
-func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color) -> void:
+func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1.0) -> void:
 	var w := s.x / 2
-	var d := s.z / 2
+	var d := s.z / 2 * facing
 	var gap := 1.5
 	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color, false, false, "tile")
 	wall(p + Vector3(-w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
@@ -301,13 +316,13 @@ func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color) -> void:
 	wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
 	for side in [-1.0, 1.0]:
 		wall(p + Vector3(side * (w + gap) / 2, s.y / 2, d), Vector3(w - gap, s.y, 0.25), color)
-		st("box", p + Vector3(side * (w + gap) / 2, 1.5, d + 0.14), Vector3((w - gap) * 0.7, 1.5, 0.03), Color.WHITE, false, true)
+		st("box", p + Vector3(side * (w + gap) / 2, 1.5, d + 0.14 * facing), Vector3((w - gap) * 0.7, 1.5, 0.03), Color.WHITE, false, true)
 	wall(p + Vector3(0, (s.y + 2.5) / 2, d), Vector3(gap * 2, s.y - 2.5, 0.25), color)
 	wall(p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), color.darkened(0.3))
 	st("box", p + Vector3(0, s.y + 0.26, 0), Vector3(s.x + 0.4, 0.12, s.z + 0.4), Color.WHITE)
 	for i in [-0.25, 0.25]:
 		st("box", p + Vector3(s.x * i, s.y - 0.06, 0), Vector3(0.4, 0.08, s.z * 0.6), Color.WHITE, false, true)
-	indoor.append(AABB(p - Vector3(w, 0, d), s + Vector3(0, 0.3, 0)))
+	indoor.append(AABB(p - Vector3(w, 0, s.z / 2), s + Vector3(0, 0.3, 0)))
 	var leaves := []
 	for side in [-1.0, 1.0]:
 		var leaf := U.solid(self, p + Vector3(side * gap / 2, 1.25, d), Vector3(gap, 2.5, 0.08))
@@ -316,15 +331,16 @@ func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color) -> void:
 	doors.append({"center": p + Vector3(0, 1, d), "leaves": leaves, "open": 0.0})
 
 func _shop(p: Vector3, s: Vector3, color: Color, title: String) -> void:
-	_room(p, s, color, Color(0.75, 0.68, 0.58))
-	U.text(self, title, p + Vector3(0, s.y - 0.6, s.z / 2 + 0.2), 0.6)
-	wall(p + Vector3(-s.x * 0.28, 0.5, -s.z * 0.15), Vector3(2.4, 1, 0.8), Color(0.45, 0.28, 0.15))
+	var f := 1.0 if p.z > 14 else -1.0
+	_room(p, s, color, Color(0.75, 0.68, 0.58), f)
+	U.text(self, title, p + Vector3(0, s.y - 0.6, (s.z / 2 + 0.2) * f), 0.6, Color.WHITE, 0.0 if f > 0 else 180.0)
+	wall(p + Vector3(-s.x * 0.28, 0.5, -s.z * 0.15 * f), Vector3(2.4, 1, 0.8), Color(0.45, 0.28, 0.15))
 	var cols := [Color(0.95, 0.2, 0.25), Color(0.2, 0.7, 0.95), Color(1, 0.8, 0.2), Color(0.4, 0.85, 0.35)]
 	for row in range(3):
 		var y := 0.8 + row * 0.7
-		st("box", p + Vector3(0, y, -s.z / 2 + 0.4), Vector3(s.x - 1, 0.08, 0.5), Color(0.4, 0.26, 0.14))
+		st("box", p + Vector3(0, y, (-s.z / 2 + 0.4) * f), Vector3(s.x - 1, 0.08, 0.5), Color(0.4, 0.26, 0.14))
 		for i in range(14):
-			st("box", p + Vector3(-s.x / 2 + 0.9 + i * 0.62, y + 0.22, -s.z / 2 + 0.4), Vector3(0.3, 0.35, 0.2), cols[(i + row) % 4])
+			st("box", p + Vector3(-s.x / 2 + 0.9 + i * 0.62, y + 0.22, (-s.z / 2 + 0.4) * f), Vector3(0.3, 0.35, 0.2), cols[(i + row) % 4])
 
 func _mcdonalds(p: Vector3) -> void:
 	var red := Color(0.72, 0.08, 0.08)
@@ -361,19 +377,38 @@ func _ikea(p: Vector3) -> void:
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
 func _mall(p: Vector3) -> void:
-	_room(p, Vector3(30, 7, 22), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78))
-	U.text(self, "ТЦ 2019", p + Vector3(0, 5.2, 11.2), 1.8, Color(1, 0.45, 0.1))
-	var titles := [["Фудкорт", Vector3(-11, 0, -7), Color(0.8, 0.25, 0.15)], ["Телефоны", Vector3(-3, 0, -9), Color(0.15, 0.4, 0.75)],
-		["Гаджеты VR", Vector3(5, 0, -9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 0), Color(0.1, 0.6, 0.35)]]
+	_room(p, Vector3(30, 9, 22), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78), -1.0)
+	U.text(self, "ТЦ 2019", p + Vector3(0, 7.2, -11.3), 1.8, Color(1, 0.45, 0.1), 180)
+	var titles := [["Фудкорт", Vector3(-11, 0, 7), Color(0.8, 0.25, 0.15)], ["Телефоны", Vector3(-3, 0, 9), Color(0.15, 0.4, 0.75)],
+		["Гаджеты VR", Vector3(5, 0, 9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 0), Color(0.1, 0.6, 0.35)]]
 	for t in titles:
 		var q: Vector3 = p + t[1]
 		wall(q + Vector3(0, 0.45, 0), Vector3(4, 0.9, 1.1), t[2], "wood")
-		U.text(self, t[0], q + Vector3(0, 2.7, -0.5), 0.5)
-		st("box", q + Vector3(0, 3.2, -0.5), Vector3(4.4, 0.18, 0.3), t[2], false, true)
-	for x in [-6.0, 0.0, 6.0]:
-		wall(p + Vector3(x, 0.7, 3), Vector3(1.4, 0.08, 1.4), Color(0.9, 0.9, 0.92))
-		st("cyl", p + Vector3(x, 0.35, 3), Vector3(0.15, 0.7, 0.15), Color(0.3, 0.3, 0.32))
-	tree(p + Vector3(-12, 0, 6), 1.8)
+		U.text(self, t[0], q + Vector3(0, 2.7, 0.5), 0.5, Color.WHITE, 180)
+	# столы и сиденья фудкорта
+	for x in [-11.0, -7.0]:
+		for z in [-5.0, -1.0, 2.5]:
+			_table(p + Vector3(x, 0, z))
+	# второй этаж с лестницей справа
+	wall(p + Vector3(-3, 3.9, 3), Vector3(23.5, 0.25, 15.5), Color(0.75, 0.72, 0.68), "tile")
+	for i in range(14):
+		wall(p + Vector3(10.8, (i + 1) * 0.145, -8.0 + i * 0.6), Vector3(3.6, (i + 1) * 0.29, 0.6), Color(0.55, 0.55, 0.6), "tile")
+	wall(p + Vector3(10.8, 3.9, 3.2), Vector3(4.4, 0.25, 6.4), Color(0.75, 0.72, 0.68), "tile")
+	for x in range(-14, 9, 2):
+		wall(p + Vector3(x, 4.5, -4.7), Vector3(0.08, 1.0, 0.08), Color(0.2, 0.2, 0.24))
+	wall(p + Vector3(-3, 5.0, -4.7), Vector3(23.5, 0.08, 0.12), Color(0.2, 0.2, 0.24))
+	for x in [-10.0, -4.0, 2.0]:
+		_table(p + Vector3(x, 4.02, 1))
+		wall(p + Vector3(x, 4.35, 8), Vector3(2.6, 0.6, 1.0), Color(0.25, 0.45, 0.7))
+	U.text(self, "2 этаж: зона отдыха", p + Vector3(-3, 6.3, 10.7), 0.5, Color(0.2, 0.2, 0.3), 180)
+	tree(p + Vector3(-13, 0, -8), 1.8)
+
+func _table(p: Vector3) -> void:
+	wall(p + Vector3(0, 0.55, 0), Vector3(1.1, 0.07, 1.1), Color(0.93, 0.93, 0.95))
+	st("cyl", p + Vector3(0, 0.27, 0), Vector3(0.12, 0.54, 0.12), Color(0.3, 0.3, 0.33))
+	for x in [-0.95, 0.95]:
+		wall(p + Vector3(x, 0.17, 0), Vector3(0.5, 0.34, 0.5), Color(0.9, 0.35, 0.2))
+		st("box", p + Vector3(x * 1.23, 0.6, 0), Vector3(0.07, 0.55, 0.5), Color(0.9, 0.35, 0.2))
 
 # Новый дом: открывается после покупки (дверной проём закрыт щитом)
 var house_lock: StaticBody3D
@@ -468,13 +503,13 @@ func _update_npcs(delta: float) -> void:
 		g["head"].rotation.z = sin(clock * 2 + g["phase"]) * 0.08
 
 func _sellers() -> void:
-	var places := [Vector3(-18, 1.15, -30.2), Vector3(18, 1.15, -35.5), Vector3(-22.8, 1.15, 3.6), Vector3(17.2, 1.15, 3.6),
-		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 3.2), Vector3(58, 1.15, 2.8), Vector3(-65.4, 1.15, 19.2),
-		Vector3(83, 1.15, 1.8), Vector3(91, 1.15, -0.2), Vector3(99, 1.15, -0.2), Vector3(105, 1.15, 8.8)]
+	var places := [Vector3(-18, 1.15, -30.2), Vector3(18, 1.15, -35.5), Vector3(-22.8, 1.15, 8.4), Vector3(17.2, 1.15, 8.4),
+		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 8.8), Vector3(58, 1.15, 9.2), Vector3(-65.4, 1.15, 19.2),
+		Vector3(83, 1.15, 18.2), Vector3(91, 1.15, 20.2), Vector3(99, 1.15, 20.2), Vector3(105, 1.15, 11.2)]
 	for i in range(places.size()):
 		var g := U.gorilla(self, Color.from_hsv(i * 0.11, 0.55, 0.65))
 		g["root"].position = places[i] + Vector3(0, 0.3, 0)
-		g["root"].rotation.y = PI
+		g["root"].rotation.y = 0.0 if i in [2, 3, 6, 7, 9, 10, 11] else PI
 		U.part(g["root"], "box", Vector3(0, -0.48, -0.08), Vector3(0.24, 0.3, 0.02), Color(0.1, 0.5, 0.25))
 		U.text(g["root"], "Продавец: привет!", Vector3(0, 0.34, 0), 0.09, Color.WHITE, 180)
 		sellers.append(g)
@@ -490,21 +525,8 @@ func _cars() -> void:
 		var dir: Vector3 = lane[1]
 		var car := U.node(self, lane[0] + dir * (i * 31.0 - 180.0) * 0.5)
 		car.rotation.y = atan2(-dir.x, -dir.z)
-		var c: Color = colors[i % 5]
-		U.part(car, "box", Vector3(0, 0.55, 0), Vector3(1.7, 0.55, 3.6), c)
-		U.part(car, "box", Vector3(0, 1.05, 0.25), Vector3(1.55, 0.5, 1.9), c.lightened(0.15))
-		U.part(car, "box", Vector3(0, 1.08, 0.25), Vector3(1.58, 0.34, 1.7), Color(0.25, 0.4, 0.55))
-		var wheels := []
-		for x in [-0.86, 0.86]:
-			for z in [-1.2, 1.2]:
-				var w := U.node(car, Vector3(x, 0.34, z))
-				var tyre := U.part(w, "cyl", Vector3.ZERO, Vector3(0.66, 0.24, 0.66), Color(0.08, 0.08, 0.09))
-				tyre.rotation.z = PI / 2
-				U.part(w, "box", Vector3(x * 0.15, 0, 0), Vector3(0.02, 0.4, 0.1), Color(0.8, 0.8, 0.85))
-				wheels.append(w)
-		for x in [-0.55, 0.55]:
-			U.part(car, "box", Vector3(x, 0.6, -1.81), Vector3(0.35, 0.18, 0.03), Color(1, 0.95, 0.7), true)
-			U.part(car, "box", Vector3(x, 0.6, 1.81), Vector3(0.35, 0.14, 0.03), Color(1, 0.15, 0.1), true)
+		var model := Models.car(car, colors[i % 5])
+		var wheels: Array = model["wheels"]
 		cars.append({"node": car, "dir": dir, "speed": 0.0, "wheels": wheels})
 
 func _update_cars(delta: float) -> void:
