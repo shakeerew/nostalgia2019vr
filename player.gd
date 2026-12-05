@@ -87,7 +87,7 @@ func reset_motion() -> void:
 func _physics_process(delta: float) -> void:
 	if frozen:
 		return
-	shape_node.position = to_local(camera.global_position) + Vector3(0, -0.45, 0)
+	shape_node.position = to_local(camera.global_position) + Vector3(0, -0.7, 0)
 	_snap_turn()
 	var space := get_world_3d().direct_space_state
 	var move := Vector3.ZERO

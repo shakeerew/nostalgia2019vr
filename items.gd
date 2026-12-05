@@ -280,7 +280,7 @@ func shoot(h: Dictionary) -> void:
 
 # ---------- телефон ----------
 func _phone() -> void:
-	phone = U.node(self, Vector3(-2.5, 0.55, 1))
+	phone = U.node(self, Vector3(-2.5, 0.66, 1))
 	U.part(phone, "box", Vector3(0, 0, -0.012), Vector3(0.22, 0.4, 0.018), Color(0.08, 0.08, 0.1))
 	phone_page = U.node(phone)
 	phone_view = SubViewport.new()
@@ -291,7 +291,7 @@ func _phone() -> void:
 	phone_cam.far = 120.0
 	phone_view.add_child(phone_cam)
 	add_grab("phone", phone, 0.35)
-	U.text(self, "Телефон: grip, кнопки нажимай другой рукой", Vector3(-2.5, 1.05, 1), 0.06, Color.WHITE, 90)
+	U.text(self, "Телефон: grip, кнопки нажимай другой рукой", Vector3(-2.5, 1.12, 1), 0.06, Color.WHITE, 90)
 	show_app("menu")
 
 func _screen(tex: Texture2D, pos: Vector3, size: Vector2) -> void:
