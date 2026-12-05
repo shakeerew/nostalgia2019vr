@@ -4,6 +4,7 @@ const U = preload("res://u.gd")
 const Player = preload("res://player.gd")
 const Items = preload("res://items.gd")
 const Life = preload("res://life.gd")
+const Net = preload("res://net.gd")
 const FX = preload("res://fx.gd")
 const DAY_LENGTH := 300.0
 const SNOW := 800
@@ -57,6 +58,9 @@ func _ready() -> void:
 	items.world = self
 	items.player = player
 	add_child(items)
+	var net := Net.new()
+	net.player = player
+	add_child(net)
 	add_child(_flush_later)  # сугробы добавляются до сборки статики
 	_flush_batches()
 	_npcs()

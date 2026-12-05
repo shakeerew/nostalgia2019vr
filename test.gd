@@ -10,6 +10,7 @@ func wait(n: int) -> void:
 		await process_frame
 
 func run() -> void:
+	load("res://net.gd").room = "realtime:citest-game"
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await wait(30)

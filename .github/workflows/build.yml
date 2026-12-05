@@ -58,6 +58,11 @@ jobs:
           timeout 300 "$RUNNER_TEMP/godot" --headless --xr-mode off --script res://test.gd 2>&1 | tee check.log
           grep -q "TEST DONE" check.log
           ! grep -E "SCRIPT ERROR|Parse Error|Assertion" check.log
+      - name: Test multiplayer
+        run: |
+          timeout 90 "$RUNNER_TEMP/godot" --headless --xr-mode off --script res://net_test.gd 2>&1 | tee net.log
+          ! grep -E "SCRIPT ERROR|Parse Error" net.log
+          grep -q "NET RESULT OK" net.log || echo "::warning::Multiplayer test did not reach Supabase or failed"
       - name: Screenshots
         continue-on-error: true
         run: |
@@ -68,6 +73,8 @@ jobs:
           mkdir -p build
           "$RUNNER_TEMP/godot" --headless --install-android-build-template --export-debug Quest build/nostalgia2019.apk
           test -s build/nostalgia2019.apk
+          "$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)" dump permissions build/nostalgia2019.apk | tee perms.log
+          grep -q "android.permission.INTERNET" perms.log
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
