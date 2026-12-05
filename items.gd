@@ -817,3 +817,35 @@ func load_game() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save()
+
+# ---------- радио ----------
+func _radios() -> void:
+	var places := [Vector3(2.8, 0.45, 5.4), Vector3(-12, 0.5, -20), Vector3(9, 0.5, -22), Vector3(88, 0.5, 16)]
+	for i in range(places.size()):
+		var r := U.node(self, places[i])
+		r.rotation.y = PI if i == 0 else 0.0
+		U.part(r, "box", Vector3.ZERO, Vector3(0.5, 0.28, 0.18), Color(0.55, 0.3, 0.15))
+		for x in [-0.14, 0.14]:
+			U.part(r, "cyl", Vector3(x, 0, 0.095), Vector3(0.17, 0.02, 0.17), Color(0.1, 0.1, 0.1)).rotation.x = PI / 2
+		button(r, Vector3(0, 0.2, 0), Vector3(0.22, 0.1, 0.1), Color(0.85, 0.6, 0.1), "Радио", next_track)
+		var speaker := AudioStreamPlayer3D.new()
+		speaker.max_distance = 18.0
+		speaker.volume_db = -8.0
+		r.add_child(speaker)
+		radios.append(speaker)
+		_tune(speaker, i)
+
+func _tune(speaker: AudioStreamPlayer3D, index: int) -> void:
+	var path := "res://music/track_%d.wav" % (index % 5)
+	if not ResourceLoader.exists(path):
+		return
+	var stream: AudioStreamWAV = load(path)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = int(stream.get_length() * stream.mix_rate)
+	speaker.stream = stream
+	speaker.play()
+
+func next_track() -> void:
+	track += 1
+	for i in range(radios.size()):
+		_tune(radios[i], i + track)
