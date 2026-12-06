@@ -161,3 +161,60 @@ static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			mi.visibility_range_end = 16.0 if mi.scale.x < 0.12 else 55.0
 	return {"root": root, "head": head, "arms": arms}
+
+# ---------- стиль: цвет шерсти и одежда ----------
+const SKINS := [Color(0.17, 0.14, 0.13), Color(0.94, 0.93, 0.9), Color(0.07, 0.07, 0.08), Color(0.45, 0.46, 0.5), Color(0.76, 0.77, 0.8)]
+const SKIN_NAMES := ["Обычный", "Белый", "Чёрный", "Серый", "Серо-белый"]
+const COATS := [Color(0.8, 0.15, 0.15), Color(0.15, 0.35, 0.8), Color(0.2, 0.6, 0.3), Color(0.95, 0.75, 0.15)]
+const COAT_NAMES := ["нет", "красная", "синяя", "зелёная", "жёлтая"]
+const HAT_NAMES := ["нет", "красная шапка", "синяя шапка", "чёрная кепка", "ушанка"]
+
+static func recolor(root: Node, from: Color, to: Color) -> void:
+	var all := root.find_children("*", "MeshInstance3D", true, false)
+	if root is MeshInstance3D:
+		all.append(root)
+	for mi in all:
+		var m = mi.material_override
+		if m is StandardMaterial3D and m.albedo_color.is_equal_approx(from):
+			mi.material_override = fur_mat(to) if m.albedo_texture != null else mat(to)
+
+# куртка и шапка на горилле из gorilla(). own: одежда видна только в «своей» камере-слое головы
+static func dress(g: Dictionary, jacket: int, hat: int, own := false) -> void:
+	var nodes: Array = [g["root"], g["head"]] + g["arms"]
+	for n in nodes:
+		var old = n.get_node_or_null("Clothes")
+		if old:
+			n.remove_child(old)
+			old.queue_free()
+	if jacket > 0:
+		var col: Color = COATS[(jacket - 1) % COATS.size()]
+		var c := node(g["root"])
+		c.name = "Clothes"
+		capsule(c, Vector3(0, -0.45, 0.07), 0.135, 0.5, col)
+		part(c, "ball", Vector3(0, -0.3, 0.07), Vector3(0.46, 0.25, 0.25), col)
+		part(c, "box", Vector3(0, -0.3, -0.058), Vector3(0.03, 0.25, 0.012), col.lightened(0.35))
+		for arm in g["arms"]:
+			var s := node(arm)
+			s.name = "Clothes"
+			var side := signf(arm.position.x)
+			capsule(s, Vector3(side * 0.09, -0.2, 0), 0.066, 0.4, col).rotation.z = side * 0.32
+	if hat > 0:
+		var h := node(g["head"])
+		h.name = "Clothes"
+		var parts: Array = []
+		if hat == 1 or hat == 2:
+			var col2 := Color(0.85, 0.15, 0.2) if hat == 1 else Color(0.15, 0.35, 0.85)
+			parts.append(part(h, "ball", Vector3(0, 0.12, 0.03), Vector3(0.34, 0.24, 0.34), col2))
+			parts.append(part(h, "ball", Vector3(0, 0.25, 0.03), Vector3.ONE * 0.08, Color.WHITE))
+			parts.append(part(h, "cyl", Vector3(0, 0.05, 0.03), Vector3(0.345, 0.05, 0.345), col2.lightened(0.3)))
+		elif hat == 3:
+			parts.append(part(h, "ball", Vector3(0, 0.1, 0.03), Vector3(0.33, 0.2, 0.33), Color(0.1, 0.1, 0.12)))
+			parts.append(part(h, "box", Vector3(0, 0.085, -0.17), Vector3(0.22, 0.02, 0.14), Color(0.1, 0.1, 0.12)))
+		else:
+			var fur := Color(0.45, 0.3, 0.18)
+			parts.append(part(h, "ball", Vector3(0, 0.13, 0.03), Vector3(0.36, 0.22, 0.36), fur))
+			for x in [-0.17, 0.17]:
+				parts.append(part(h, "box", Vector3(x, 0.02, 0.04), Vector3(0.06, 0.2, 0.14), fur))
+		if own:
+			for p in parts:
+				p.layers = 2

@@ -3,6 +3,7 @@ extends Node3D
 # Ключ publishable: он по замыслу может находиться в клиенте.
 const U = preload("res://u.gd")
 const Models = preload("res://models.gd")
+const Adpcm = preload("res://adpcm.gd")
 const URL := "wss://mcfgoeuaecnxftnalbex.supabase.co/realtime/v1/websocket?apikey=sb_publishable_Bli6X7uWhJl4p3kyTTkVGA_14TNEHSC&vsn=1.0.0"
 const HEARTBEAT := 25.0
 const TIMEOUT := 3.0
@@ -25,6 +26,18 @@ var status: Label3D
 var items: Node3D
 var world: Node3D
 var furniture_wait := 0.0
+var taken := []  # недавно забранные чужие вещи: [look, pos, время]
+# голос (рация)
+const VOICE_RATE := 16000
+const VOICE_CHUNK := 1600  # 100 мс
+const SILENCE := 0.008
+var capture: AudioEffectCapture
+var mic_ok := false
+var talking := false
+var pending := PackedFloat32Array()
+var src_pos := 0.0
+var mic_icon: Node3D
+var level := 0.0
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -32,6 +45,8 @@ func _ready() -> void:
 	my_id = "p%08x" % rng.randi()
 	if player:
 		status = U.text(self, "", Vector3(0, 2.35, -3.8), 0.14)
+	if player:
+		_setup_mic()
 	_connect()
 
 func _connect() -> void:
@@ -43,6 +58,8 @@ func _connect() -> void:
 		retry = 5.0
 
 func _send(topic: String, event: String, payload: Dictionary, ref := "1") -> void:
+	if socket == null or socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
 	socket.send_text(JSON.stringify({"topic": topic, "event": event, "payload": payload, "ref": ref}))
 
 # сколько раз в секунду отправлять: каждое сообщение получают все остальные
@@ -54,6 +71,7 @@ func send_rate() -> float:
 
 func _process(delta: float) -> void:
 	_update_avatars(delta)
+	_voice_update(delta)
 	if status:
 		status.text = "Онлайн: %d" % (others.size() + 1) if joined else "Нет связи с сервером"
 	if socket == null:
@@ -93,8 +111,8 @@ func send_pose(pose: Dictionary) -> void:
 	pose["id"] = my_id
 	_send(room, "broadcast", {"type": "broadcast", "event": "pose", "payload": pose})
 
-func _pack(n: Node3D) -> Array:
-	var p := n.global_position
+func _pack(n: Node3D, shift := Vector3.ZERO) -> Array:
+	var p := n.global_position + shift
 	var q := n.global_basis.orthonormalized().get_rotation_quaternion()
 	var out := []
 	for v in [p.x, p.y, p.z, q.x, q.y, q.z, q.w]:
@@ -102,14 +120,16 @@ func _pack(n: Node3D) -> Array:
 	return out
 
 func _my_pose() -> Dictionary:
-	var pose := {"h": _pack(player.camera), "l": _pack(player.hands[0]["model"]), "r": _pack(player.hands[1]["model"])}
+	# в VR-очках игрок улетает на 150 м вверх: друзьям показываем его на месте
+	var shift := Vector3(0, -150, 0) if items and items.game != "" else Vector3.ZERO
+	var pose := {"h": _pack(player.camera, shift), "l": _pack(player.hands[0]["model"], shift), "r": _pack(player.hands[1]["model"], shift)}
 	var held := ["", ""]
 	var curls := []
 	for i in range(2):
 		var item = player.hands[i]["held"]
 		if item != null:
 			held[i] = item["look"]
-			pose["o%d" % i] = _pack(item["node"])
+			pose["o%d" % i] = _pack(item["node"], shift)
 		for c in player.hands[i]["curl"]:
 			curls.append(snappedf(c, 0.1))
 	pose["i"] = held
@@ -117,16 +137,23 @@ func _my_pose() -> Dictionary:
 	if items:
 		pose["g"] = items.guests
 		pose["d"] = items.door_open
+		pose["s"] = [items.style["skin"], items.style["jacket"], items.style["hat"]]
+		if items.game != "" and items.game_item.has("look"):
+			pose["v"] = items.game_item["look"]
+		if items.drive != null:
+			pose["cr"] = [items.drive_kind(), snappedf(items.drive.global_position.x, 0.01), snappedf(items.drive.global_position.y, 0.01),
+				snappedf(items.drive.global_position.z, 0.01), snappedf(items.drive.rotation.y, 0.01)]
 	return pose
 
-# мебель отправляется редко, чтобы не тратить квоту
+# вещи и машины отправляются редко, чтобы не тратить квоту
 func send_furniture() -> void:
 	var list := []
 	for item in items.grabs:
-		if item["look"] in Models.FURNITURE and item["owned"] and list.size() < 20:
+		if item["owned"] and item["look"] in Models.LOOKS and item["look"] not in ["phone", "parcel"] and item["hand"] == null \
+				and item["node"].visible and not items.backpack.has(item) and list.size() < 40:
 			var p: Vector3 = item["node"].global_position
 			list.append([item["look"], snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), snappedf(item["node"].rotation.y, 0.01)])
-	_send(room, "broadcast", {"type": "broadcast", "event": "furniture", "payload": {"id": my_id, "list": list, "g": items.guests}})
+	_send(room, "broadcast", {"type": "broadcast", "event": "world", "payload": {"id": my_id, "list": list, "cars": items.car_list(), "g": items.guests}})
 
 func _receive(raw: String) -> void:
 	var msg = JSON.parse_string(raw)
@@ -141,7 +168,12 @@ func _receive(raw: String) -> void:
 	elif event == "phx_error" or event == "phx_close":
 		socket.close()
 	elif event == "broadcast" and payload is Dictionary and payload.get("payload") is Dictionary:
-		_apply(payload["payload"])
+		if payload.get("event") == "voice":
+			_apply_voice(payload["payload"])
+		elif payload.get("event") == "take":
+			_apply_take(payload["payload"])
+		else:
+			_apply(payload["payload"])
 
 # данные из сети проверяются: чужой клиент может прислать что угодно
 func _unpack(data) -> Variant:
@@ -194,32 +226,217 @@ func _apply(data: Dictionary) -> void:
 			if curls[i] is float and i % 3 > 0:
 				var finger: Node3D = other["fingers"][i / 3][i % 3 - 1]
 				finger.rotation.x = -clampf(curls[i], 0.0, 1.0) * 1.3
+	_apply_extras(other, data)
 	if world and data.get("g") == true:
 		world.unlock_for_guest()
 		if items and data.get("d") is bool and data["d"] != items.door_open:
 			items.toggle_door()
 
+func _num_ok(values: Array) -> bool:
+	return values.all(func(v): return (v is float or v is int) and is_finite(v) and absf(v) < 2000.0)
+
+# вещи и машины друга: видны всем, вещи можно брать
 func _apply_furniture(id: String, data: Dictionary) -> void:
 	if not others.has(id) or not data["list"] is Array:
 		return
 	var other: Dictionary = others[id]
-	var text := JSON.stringify(data["list"]) + str(data.get("g"))
+	var text := JSON.stringify(data["list"]) + JSON.stringify(data.get("cars"))
 	if text == other["furniture_text"]:
 		return
 	other["furniture_text"] = text
 	for node in other["furniture"]:
 		node.queue_free()
+	for proxy in other["proxies"]:
+		if items:
+			items.grabs.erase(proxy)
+		if is_instance_valid(proxy["node"]):
+			proxy["node"].queue_free()
 	other["furniture"] = []
-	if data.get("g") != true:
-		return
-	for entry in data["list"].slice(0, 20):
-		if entry is Array and entry.size() == 5 and entry[0] is String and entry[0] in Models.FURNITURE:
+	other["proxies"] = []
+	for entry in data["list"].slice(0, 40):
+		if entry is Array and entry.size() == 5 and entry[0] is String and entry[0] in Models.LOOKS:
 			var values: Array = entry.slice(1)
-			if values.all(func(v): return v is float and is_finite(v) and absf(v) < 1000.0):
-				var node := Models.build(entry[0], self)
-				node.position = Vector3(values[0], values[1], values[2])
-				node.rotation.y = values[3]
-				other["furniture"].append(node)
+			if _num_ok(values) and not _recently_taken(entry[0], Vector3(values[0], values[1], values[2])):
+				if items:
+					var proxy: Dictionary = items.add_proxy(entry[0], Vector3(values[0], values[1], values[2]), values[3], id)
+					other["proxies"].append(proxy)
+				else:
+					var node := Models.build(entry[0], self)
+					node.position = Vector3(values[0], values[1], values[2])
+					other["furniture"].append(node)
+	var cars = data.get("cars")
+	if cars is Array:
+		for entry in cars.slice(0, 6):
+			if entry is Array and entry.size() == 5 and entry[0] is String:
+				_show_car(other, entry)
+
+func _recently_taken(look: String, pos: Vector3) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	taken = taken.filter(func(t): return now - t[2] < 5.0)
+	return taken.any(func(t): return t[0] == look and t[1].distance_to(pos) < 0.5)
+
+func _show_car(other: Dictionary, entry: Array) -> void:
+	var values: Array = entry.slice(1)
+	if not _num_ok(values):
+		return
+	var kind: String = entry[0]
+	if not other["cars"].has(kind):
+		var car := U.node(self)
+		Models.car(car, Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85), true)
+		other["cars"][kind] = car
+	var node: Node3D = other["cars"][kind]
+	node.position = Vector3(values[0], values[1], values[2])
+	node.rotation.y = values[3]
+
+# друг взял мою вещь: убираю её у себя
+func send_take(owner_id: String, look: String, pos: Vector3) -> void:
+	taken.append([look, pos, Time.get_ticks_msec() / 1000.0])
+	_send(room, "broadcast", {"type": "broadcast", "event": "take", "payload": {"id": my_id, "to": owner_id, "look": look, "p": [pos.x, pos.y, pos.z]}})
+
+func _apply_take(data: Dictionary) -> void:
+	if data.get("to") != my_id or not items or not data.get("look") is String or not data.get("p") is Array or data["p"].size() != 3:
+		return
+	if not _num_ok(data["p"]):
+		return
+	items.give_away(data["look"], Vector3(data["p"][0], data["p"][1], data["p"][2]))
+
+func _apply_extras(other: Dictionary, data: Dictionary) -> void:
+	var s = data.get("s")
+	if s is Array and s.size() == 3 and s.all(func(v): return v is float or v is int):
+		var key := "%d,%d,%d" % [int(s[0]), int(s[1]), int(s[2])]
+		if key != other["style"]:
+			other["style"] = key
+			var c: Color = U.SKINS[absi(int(s[0])) % U.SKINS.size()] if int(s[0]) > 0 else other["base_color"]
+			U.recolor(other["body"]["root"], other["fur"], c)
+			for node in other["hands"] + other["arms"]:
+				U.recolor(node, other["fur"], c)
+			other["fur"] = c
+			U.dress(other["body"], absi(int(s[1])) % 5, absi(int(s[2])) % 5, false)
+	var v = data.get("v")
+	var look: String = v if v is String and v in ["q1", "q2", "q3"] else ""
+	if look != other["worn_look"]:
+		other["worn_look"] = look
+		if other["worn"] != null:
+			other["worn"].queue_free()
+			other["worn"] = null
+		if look != "":
+			var w := Models.build(look, other["body"]["head"])
+			w.position = Vector3(0, 0.0, -0.17)
+			w.scale = Vector3.ONE * 1.4
+			other["worn"] = w
+	var cr = data.get("cr")
+	if cr is Array and cr.size() == 5 and cr[0] is String:
+		_show_car(other, cr)
+
+# ---------- голос: рация на кнопке B правой руки ----------
+func _setup_mic() -> void:
+	if not OS.has_feature("android"):
+		return
+	OS.request_permissions()
+	var bus := AudioServer.get_bus_index("Mic")
+	if bus < 0:
+		bus = AudioServer.bus_count
+		AudioServer.add_bus(bus)
+		AudioServer.set_bus_name(bus, "Mic")
+		AudioServer.set_bus_volume_db(bus, -80.0)
+		capture = AudioEffectCapture.new()
+		capture.buffer_length = 0.5
+		AudioServer.add_bus_effect(bus, capture)
+	var mic := AudioStreamPlayer.new()
+	mic.stream = AudioStreamMicrophone.new()
+	mic.bus = "Mic"
+	add_child(mic)
+	mic.play()
+	mic_ok = true
+	mic_icon = U.node(player.camera, Vector3(-0.16, -0.13, -0.4))
+	var body := U.part(mic_icon, "cyl", Vector3(0, 0.012, 0), Vector3(0.016, 0.03, 0.016), Color(0.3, 1, 0.4), true)
+	U.part(mic_icon, "ball", Vector3(0, 0.027, 0), Vector3(0.016, 0.016, 0.016), Color(0.3, 1, 0.4), true)
+	U.part(mic_icon, "box", Vector3(0, -0.012, 0), Vector3(0.003, 0.014, 0.003), Color(0.3, 1, 0.4), true)
+	U.part(mic_icon, "box", Vector3(0, -0.02, 0), Vector3(0.022, 0.003, 0.003), Color(0.3, 1, 0.4), true)
+	for mi in mic_icon.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = mi.material_override.duplicate()
+		mi.material_override.no_depth_test = true
+		mi.material_override.render_priority = 100
+		mi.layers = 1
+	mic_icon.visible = false
+	body.name = "MicBody"
+
+func _voice_update(delta: float) -> void:
+	var down := false
+	if player and items and items.game == "":
+		var grip: XRController3D = player.hands[1]["grip"]
+		down = grip.is_button_pressed("by_button")
+	if mic_icon:
+		mic_icon.visible = down
+		mic_icon.scale = Vector3.ONE * (1.0 + level * 1.5)
+	if not mic_ok or capture == null:
+		return
+	if not down:
+		if talking:
+			talking = false
+			_flush_voice(true)
+		capture.clear_buffer()
+		return
+	talking = true
+	var frames := capture.get_buffer(capture.get_frames_available())
+	var step := float(AudioServer.get_mix_rate()) / VOICE_RATE
+	for f in frames:
+		pending.append((f.x + f.y) * 0.5)
+	while pending.size() > src_pos + step + 1:
+		var sum := 0.0
+		var count := maxi(int(step), 1)
+		for k in range(count):
+			sum += pending[int(src_pos) + k]
+		_voice_out.append(sum / count)
+		src_pos += step
+	var drop := int(src_pos)
+	if drop > 0:
+		pending = pending.slice(drop)
+		src_pos -= drop
+	_flush_voice(false)
+
+var _voice_out := PackedFloat32Array()
+
+func _flush_voice(final: bool) -> void:
+	while _voice_out.size() >= VOICE_CHUNK or (final and _voice_out.size() > 400):
+		var chunk := _voice_out.slice(0, VOICE_CHUNK)
+		_voice_out = _voice_out.slice(chunk.size())
+		var rms := 0.0
+		for s in chunk:
+			rms += s * s
+		rms = sqrt(rms / chunk.size())
+		level = clampf(rms * 8.0, 0.0, 1.0)
+		if rms >= SILENCE and joined and not others.is_empty():
+			send_voice(chunk)
+	if final:
+		_voice_out.clear()
+		pending.clear()
+		src_pos = 0.0
+		level = 0.0
+
+func send_voice(samples: PackedFloat32Array) -> void:
+	_send(room, "broadcast", {"type": "broadcast", "event": "voice", "payload": {"id": my_id, "n": samples.size(), "a": Marshalls.raw_to_base64(Adpcm.encode(samples))}})
+
+func _apply_voice(data: Dictionary) -> void:
+	var id = data.get("id")
+	if not id is String or not others.has(id) or not data.get("a") is String or not data.get("n") is float and not data.get("n") is int:
+		return
+	var count := int(data["n"])
+	if data["a"].length() > 6000 or count < 1 or count > 3200:
+		return
+	var samples := Adpcm.decode(Marshalls.base64_to_raw(data["a"]), count)
+	var other: Dictionary = others[id]
+	other["talk"] = 0.35
+	var playback: AudioStreamGeneratorPlayback = other["voice"].get_stream_playback()
+	if playback == null:
+		return
+	if other["idle"] > 0.4:
+		for i in range(1600):
+			playback.push_frame(Vector2.ZERO)
+	other["idle"] = 0.0
+	var room_left := playback.get_frames_available()
+	for i in range(mini(samples.size(), room_left)):
+		playback.push_frame(Vector2(samples[i], samples[i]))
 
 # тело, голова, руки с пальцами
 func _avatar(id: String, pose: Array) -> Dictionary:
@@ -248,23 +465,44 @@ func _avatar(id: String, pose: Array) -> Dictionary:
 		var arm := U.part(self, "cyl", Vector3.ZERO, Vector3.ONE, color)
 		arm.material_override = U.fur_mat(color)
 		arms.append(arm)
+	var speaker := AudioStreamPlayer3D.new()
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = VOICE_RATE
+	gen.buffer_length = 1.0
+	speaker.stream = gen
+	speaker.unit_size = 4.0
+	speaker.max_distance = 45.0
+	speaker.volume_db = 6.0
+	body["head"].add_child(speaker)
+	speaker.play()
+	var dot := U.part(body["head"], "ball", Vector3(0, 0.34, 0), Vector3.ONE * 0.09, Color(0.2, 1, 0.3), true)
+	dot.visible = false
 	var avatar := {"body": body, "hands": hands, "arms": arms, "fingers": fingers, "target": pose, "age": 0.0,
-		"looks": ["", ""], "objects": [null, null], "furniture": [], "furniture_text": ""}
+		"looks": ["", ""], "objects": [null, null], "furniture": [], "furniture_text": "", "proxies": [], "cars": {},
+		"style": "", "base_color": color, "fur": color, "worn": null, "worn_look": "", "voice": speaker, "dot": dot, "talk": 0.0, "idle": 9.0}
 	body["root"].global_position = pose[0].origin
 	for i in range(2):
 		hands[i].global_transform = pose[i + 1]
 	return avatar
 
 func _remove(other: Dictionary) -> void:
-	for node in [other["body"]["root"]] + other["hands"] + other["arms"] + other["objects"] + other["furniture"]:
+	for node in [other["body"]["root"]] + other["hands"] + other["arms"] + other["objects"] + other["furniture"] + other["cars"].values():
 		if node != null:
 			node.queue_free()
+	for proxy in other["proxies"]:
+		if items:
+			items.grabs.erase(proxy)
+		if is_instance_valid(proxy["node"]):
+			proxy["node"].queue_free()
 
 func _update_avatars(delta: float) -> void:
 	var weight := 1.0 - exp(-delta * 18.0)
 	for id in others.keys():
 		var other: Dictionary = others[id]
 		other["age"] += delta
+		other["idle"] += delta
+		other["talk"] = maxf(other["talk"] - delta, 0.0)
+		other["dot"].visible = other["talk"] > 0.0
 		if other["age"] > TIMEOUT:
 			_remove(other)
 			others.erase(id)

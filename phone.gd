@@ -58,7 +58,8 @@ func show_app(name: String) -> void:
 		var apps := [["Камера", "camera"], ["Фото", "photos"], ["Игра", "game"], ["Видео", "video"]]
 		for i in range(4):
 			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.06 - (i / 2) * 0.09, 0.004), Vector2(0.082, 0.072), Color.from_hsv(i * 0.23, 0.65, 0.75), apps[i][0], show_app.bind(apps[i][1]))
-		_key(Vector3(0, -0.12, 0.004), Vector2(0.176, 0.05), Color(0.9, 0.55, 0.05), "Заказы", show_app.bind("orders"))
+		_key(Vector3(-0.047, -0.12, 0.004), Vector2(0.082, 0.05), Color(0.9, 0.55, 0.05), "Заказы", show_app.bind("orders"))
+		_key(Vector3(0.047, -0.12, 0.004), Vector2(0.082, 0.05), Color(0.6, 0.3, 0.8), "Стиль", show_app.bind("style"))
 		return
 	_key(Vector3(-0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.35, 0.35, 0.4), "Назад", show_app.bind("menu"))
 	if app == "orders":
@@ -69,6 +70,12 @@ func show_app(name: String) -> void:
 		_screen(view.get_texture())
 		_key(Vector3(0.03, -0.125, 0.004), Vector2(0.08, 0.035), Color(0.85, 0.2, 0.2), "Снимок", take_photo)
 		_key(Vector3(0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.2, 0.4, 0.7), "Селфи", flip_camera)
+	elif app == "style":
+		U.text(page, "Цвет шерсти", Vector3(0, 0.15, 0.006), 0.02)
+		for i in range(U.SKINS.size()):
+			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.1 - (i / 2) * 0.052, 0.004), Vector2(0.088, 0.044), U.SKINS[i], U.SKIN_NAMES[i], items.set_style_and_refresh.bind("skin", i, self))
+		_key(Vector3(0, -0.07, 0.004), Vector2(0.18, 0.04), Color(0.3, 0.35, 0.5), "Куртка: " + U.COAT_NAMES[items.style["jacket"] % 5], items.set_style_and_refresh.bind("jacket", (items.style["jacket"] + 1) % 5, self))
+		_key(Vector3(0, -0.118, 0.004), Vector2(0.18, 0.04), Color(0.3, 0.35, 0.5), U.HAT_NAMES[items.style["hat"] % 5], items.set_style_and_refresh.bind("hat", (items.style["hat"] + 1) % 5, self))
 	elif app == "photos":
 		if photo:
 			_screen(photo)

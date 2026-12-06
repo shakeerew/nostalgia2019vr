@@ -26,9 +26,13 @@ func logic() -> void:
 	var items = main.items
 	# палец, оставленный на кнопке, не нажимает следующую
 	items.set_process(false)
+	assert(items.backpack.size() == 1)
+	items.backpack.clear()
+	items.phones[0].body.visible = true
+	items.phones[0].body.position = Vector3(-2.5, 0.66, 0.7)
 	items.phones[0].show_app("menu")
 	var hand: Dictionary = main.player.hands[1]
-	var orders: Node3D = items.buttons.filter(func(b): return b["node"].get_parent() == items.phones[0].page).back()["node"]
+	var orders: Node3D = items.buttons.filter(func(b): return b["node"].get_parent() == items.phones[0].page)[-2]["node"]
 	var tip_offset: Vector3 = main.player.fingertip(hand) - hand["model"].global_position
 	hand["model"].global_position = orders.global_position - tip_offset
 	items._touch_buttons(0.3)
@@ -43,7 +47,7 @@ func logic() -> void:
 	items.toggle_door()
 	items.tv_power()
 	items.tv_next()
-	for app in ["camera", "photos", "game", "video", "menu"]:
+	for app in ["camera", "photos", "game", "video", "style", "menu"]:
 		items.phones[0].show_app(app)
 		await wait(10)
 	items.phones[0].show_app("game")
@@ -64,7 +68,43 @@ func logic() -> void:
 				await wait(10)
 			items.shoot(main.player.hands[1])
 			items.stop_game()
+	# голос: ADPCM-кодек сохраняет форму сигнала
+	var wave := PackedFloat32Array()
+	for i in range(1600):
+		wave.append(sin(i * 0.12) * 0.5)
+	var Adpcm = load("res://adpcm.gd")
+	var packed: PackedByteArray = Adpcm.encode(wave)
+	var back: PackedFloat32Array = Adpcm.decode(packed, 1600)
+	var err := 0.0
+	for i in range(1600):
+		err += absf(wave[i] - back[i])
+	print("adpcm ok bytes ", packed.size(), " err ", err / 1600)
+	assert(packed.size() < 900 and err / 1600 < 0.02)
+	# стиль: цвет и одежда применяются без ошибок
+	for s in range(5):
+		items.set_style("skin", s)
+	items.set_style("jacket", 2)
+	items.set_style("hat", 4)
+	items.set_style("skin", 0)
+	# чужая вещь превращается в мою
+	var proxy: Dictionary = items.add_proxy("pizza", Vector3(0, 1, 0), 0.0, "friend")
+	var mine: Dictionary = items.take_proxy(proxy)
+	assert(mine["look"] == "pizza" and mine["owned"])
 	await wait(60)
+	# кассы: киоск и продавец внутри своего здания и лицом к покупателям
+	for key in main.desks:
+		var dk: Dictionary = main.desks[key]
+		var inside := false
+		for box in main.indoor:
+			if Rect2(box.position.x, box.position.z, box.size.x, box.size.z).has_point(Vector2(dk["pos"].x, dk["pos"].z)):
+				inside = true
+		if not inside:
+			print("DESK OUTSIDE ", key, dk["pos"])
+		assert(inside)
+		if dk["seller"]:
+			assert(Vector2(dk["pos"].x, dk["pos"].z).distance_to(Vector2(dk["pos"].x, dk["pos"].z) + Vector2(dk["d"].x, dk["d"].z)) > 0.5)
+	print("desks ok ", main.desks.size())
+	assert(Rect2(-68, 1.5, 12, 9).has_point(Vector2(items.PICKUP.x, items.PICKUP.z)))
 	items.money = 100000
 	for w in ["q1", "q2", "q3", "gun", "phone", "spinner", "burger", "fries", "fruit", "car_red", "car_blue", "house", "sofa", "bed", "shelf", "lamp", "chair", "table", "plant", "pizza", "icecream", "juice", "phone_blue", "phone_gold"]:
 		items.buy(w, 10, Vector3(0, 1, 0))

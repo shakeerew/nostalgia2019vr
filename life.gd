@@ -76,19 +76,19 @@ func _dog(pos: Vector3, color: Color, i: int) -> void:
 	dogs.append({"node": d, "home": pos, "legs": legs, "tail": tail, "phase": i * 1.9, "bark": 0.0})
 
 func _process(delta: float) -> void:
-	clock += delta
+	clock = fposmod(world.now(), 100000.0)
 	var me: Vector3 = world.player.camera.global_position
 	for d in dogs:
 		var node: Node3D = d["node"]
 		var near := node.position.distance_to(me) < 3.0
 		var a: float = clock * 0.35 + d["phase"]
 		var goal: Vector3 = d["home"] + Vector3(cos(a) * 2.5, 0, sin(a) * 2.0)
-		var to: Vector3 = (me - node.position) if near else (goal - node.position)
+		var ahead: Vector3 = Vector3(-sin(a) * 2.5, 0, cos(a) * 2.0)
+		var to: Vector3 = (me - node.position) if near else ahead
 		to.y = 0
 		if to.length() > 0.1:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(-to.x, -to.z), minf(delta * 5, 1))
-		if not near:
-			node.position += to.limit_length(delta * 1.2)
+		node.position = goal
 		for i in range(4):
 			d["legs"][i].rotation.x = 0.0 if near else sin(clock * 9 + (PI if i in [1, 2] else 0.0)) * 0.5
 		d["tail"].rotation.z = sin(clock * (14 if near else 5)) * 0.6

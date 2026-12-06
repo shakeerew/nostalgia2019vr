@@ -75,6 +75,7 @@ jobs:
           test -s build/nostalgia2019.apk
           "$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)" dump permissions build/nostalgia2019.apk | tee perms.log
           grep -q "android.permission.INTERNET" perms.log
+          grep -q "android.permission.RECORD_AUDIO" perms.log
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}

@@ -31,6 +31,7 @@ const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10
 	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12)]
 const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
+var desks := {}  # ключ -> {pos, d, top, depth, seller}
 var env: Environment
 var sun: DirectionalLight3D
 var sky_body: MeshInstance3D
@@ -71,6 +72,7 @@ func _ready() -> void:
 	net.player = player
 	net.items = items
 	net.world = self
+	items.net = net
 	add_child(net)
 	add_child(_flush_later)  # сугробы добавляются до сборки статики
 	_flush_batches()
@@ -102,6 +104,14 @@ func is_free(p: Vector3, size: float) -> bool:
 		if r.intersects(area):
 			return false
 	return true
+
+# Касса: центр прилавка, d = куда смотрят покупатели. По ним ставятся киоск и продавец.
+func add_desk(key: String, center: Vector3, d: Vector3, top := 1.0, depth := 0.8, seller := true) -> void:
+	desks[key] = {"pos": center, "d": d, "top": top, "depth": depth, "seller": seller}
+
+# общее время для всех игроков: по нему считаются день, NPC, собаки и машины
+static func now() -> float:
+	return Time.get_unix_time_from_system()
 
 func _flush_batches() -> void:
 	var plain := StandardMaterial3D.new()
@@ -154,7 +164,7 @@ func _environment() -> void:
 
 # t: 0 полночь, 0.5 полдень
 func _day(delta: float) -> void:
-	day_time = fmod(day_time + delta / DAY_LENGTH, 1.0)
+	day_time = fposmod(now() / DAY_LENGTH + 0.3, 1.0)
 	var height := -cos(day_time * TAU)
 	var light := clampf(height * 2.0 + 0.4, 0.0, 1.0)
 	var dusk := clampf(1.0 - absf(height) * 3.0, 0.0, 1.0)
@@ -196,6 +206,7 @@ func _city() -> void:
 	_shop(Vector3(-62, 0, 22), Vector3(12, 4, 9), Color(0.2, 0.5, 0.55), "Агентство жилья")
 	_house(Vector3(62, 0, 22))
 	_mall(Vector3(94, 0, 10))
+	_parking()
 	_mcdonalds(Vector3(-18, 0, -25))
 	_ikea(Vector3(18, 0, -29))
 	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
@@ -258,6 +269,16 @@ func _drop(p: Vector3, yaw: float, kind: String) -> void:
 	g["root"].rotation.y = PI
 	g["root"].visible = false
 	drops.append({"root": root, "hinge": hinge, "monkey": g, "point": root.to_global(Vector3(0, 0, 1.2)), "name": "%s %d" % [kind, number]})
+
+# парковка: машины, купленные игроком, стоят здесь и сохраняются
+func _parking() -> void:
+	st("box", Vector3(64, 0.012, -25), Vector3(34, 0.02, 14), Color(0.22, 0.23, 0.27), false, false, "asphalt")
+	for i in range(6):
+		st("box", Vector3(47.25 + i * 5.5, 0.025, -25), Vector3(0.12, 0.01, 5.2), Color.WHITE)
+	U.text(self, "ПАРКОВКА", Vector3(64, 3.2, -31.5), 0.9, Color(1, 0.9, 0.3))
+	st("box", Vector3(64, 1.6, -31.9), Vector3(10, 0.9, 0.12), Color(0.1, 0.25, 0.6))
+	st("cyl", Vector3(59.5, 0.8, -31.9), Vector3(0.12, 1.6, 0.12), Color(0.3, 0.3, 0.33))
+	st("cyl", Vector3(68.5, 0.8, -31.9), Vector3(0.12, 1.6, 0.12), Color(0.3, 0.3, 0.33))
 
 func _road(p: Vector3, along_x: bool) -> void:
 	var size := Vector3(448, 0.02, 8) if along_x else Vector3(8, 0.02, 448)
@@ -335,6 +356,7 @@ func _shop(p: Vector3, s: Vector3, color: Color, title: String) -> void:
 	_room(p, s, color, Color(0.75, 0.68, 0.58), f)
 	U.text(self, title, p + Vector3(0, s.y - 0.6, (s.z / 2 + 0.2) * f), 0.6, Color.WHITE, 0.0 if f > 0 else 180.0)
 	wall(p + Vector3(-s.x * 0.28, 0.5, -s.z * 0.15 * f), Vector3(2.4, 1, 0.8), Color(0.45, 0.28, 0.15))
+	add_desk(title, p + Vector3(-s.x * 0.28, 0, -s.z * 0.15 * f), Vector3(0, 0, f), 1.0, 0.8)
 	var cols := [Color(0.95, 0.2, 0.25), Color(0.2, 0.7, 0.95), Color(1, 0.8, 0.2), Color(0.4, 0.85, 0.35)]
 	for row in range(3):
 		var y := 0.8 + row * 0.7
@@ -347,6 +369,8 @@ func _mcdonalds(p: Vector3) -> void:
 	_room(p, Vector3(16, 4.6, 14), red, Color(0.55, 0.35, 0.25))
 	U.text(self, "McDonald's", p + Vector3(0, 3.7, 7.2), 1.1, Color(1, 0.8, 0.05))
 	wall(p + Vector3(0, 0.55, -4), Vector3(9, 1.1, 1), Color(0.85, 0.82, 0.76))
+	add_desk("mcd", p + Vector3(-1.5, 0, -4), Vector3(0, 0, 1), 1.1, 1.0)
+	add_desk("mcd2", p + Vector3(1.5, 0, -4), Vector3(0, 0, 1), 1.1, 1.0, true)
 	for x in [-3.0, 0.0, 3.0]:
 		st("box", p + Vector3(x, 2.7, -6.8), Vector3(2.4, 1.3, 0.08), Color(0.08, 0.08, 0.1))
 		U.text(self, ["Бургеры", "Картошка фри", "Коктейли"][int(x / 3) + 1], p + Vector3(x, 2.7, -6.7), 0.26)
@@ -374,15 +398,21 @@ func _ikea(p: Vector3) -> void:
 			st("cyl", p + Vector3(x + 1.8, 0.8, z), Vector3(0.07, 1.6, 0.07), Color(0.2, 0.2, 0.2))
 			st("cone", p + Vector3(x + 1.8, 1.7, z), Vector3(0.6, 0.4, 0.6), Color.WHITE, false, true)
 	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
+	add_desk("ikea", p + Vector3(0, 0, -5), Vector3(0, 0, 1), 0.9, 1.4)
+	add_desk("ikea_f1", p + Vector3(-9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
+	add_desk("ikea_f2", p + Vector3(9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
 func _mall(p: Vector3) -> void:
 	_room(p, Vector3(30, 9, 22), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78), -1.0)
 	U.text(self, "ТЦ 2019", p + Vector3(0, 7.2, -11.3), 1.8, Color(1, 0.45, 0.1), 180)
 	var titles := [["Фудкорт", Vector3(-11, 0, 7), Color(0.8, 0.25, 0.15)], ["Телефоны", Vector3(-3, 0, 9), Color(0.15, 0.4, 0.75)],
-		["Гаджеты VR", Vector3(5, 0, 9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 0), Color(0.1, 0.6, 0.35)]]
+		["Гаджеты VR", Vector3(5, 0, 9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 6), Color(0.1, 0.6, 0.35)]]
+	var n := 0
 	for t in titles:
 		var q: Vector3 = p + t[1]
+		add_desk("mall%d" % n, q, Vector3(0, 0, -1), 0.9, 1.1)
+		n += 1
 		wall(q + Vector3(0, 0.45, 0), Vector3(4, 0.9, 1.1), t[2], "wood")
 		U.text(self, t[0], q + Vector3(0, 2.7, 0.5), 0.5, Color.WHITE, 180)
 	# столы и сиденья фудкорта
@@ -439,23 +469,12 @@ func _home() -> void:
 	st("box", Vector3(0, 3.46, 1), Vector3(10.6, 0.12, 10.6), Color.WHITE)
 	indoor.append(AABB(Vector3(-5.1, 0, -4.1), Vector3(10.2, 3.6, 10.2)))
 	st("cyl", Vector3(0, 3.1, 1), Vector3(0.9, 0.12, 0.9), Color.WHITE, false, true)
-	st("box", Vector3(-2.2, 0.035, 1), Vector3(3, 0.01, 3), Color(0.65, 0.15, 0.2))
-	var blue := Color(0.25, 0.36, 0.58)
-	wall(Vector3(-4.2, 0.3, 1), Vector3(1.1, 0.6, 2.6), blue)
-	wall(Vector3(-4.65, 0.85, 1), Vector3(0.3, 0.7, 2.6), blue)
-	for z in [-0.4, 2.4]:
-		wall(Vector3(-4.2, 0.55, z), Vector3(1.1, 0.5, 0.2), blue.darkened(0.2))
 	wall(Vector3(-2.5, 0.4, 1), Vector3(0.9, 0.08, 1.4), Color(0.45, 0.28, 0.14))
-	wall(Vector3(4.55, 0.35, 1), Vector3(0.7, 0.7, 2.2), Color(0.32, 0.21, 0.13))
-	wall(Vector3(3.6, 0.3, 4.6), Vector3(2.4, 0.6, 2.4), Color(0.8, 0.2, 0.28))
-	st("box", Vector3(3.6, 0.7, 5.4), Vector3(1.6, 0.2, 0.6), Color.WHITE)
 	for x in [-3.0, 3.0]:
 		st("box", Vector3(x, 1.7, 5.88), Vector3(1.6, 1.2, 0.04), Color.WHITE, false, true)
 		st("box", Vector3(x, 1.7, 5.85), Vector3(0.06, 1.2, 0.02), Color(0.4, 0.26, 0.14))
-	var cols := [Color(1, 0.2, 0.2), Color(0.2, 0.9, 0.35), Color(1, 0.85, 0.2), Color(0.25, 0.65, 1)]
-	for i in range(33):
-		st("ball", Vector3(-4.8 + i * 0.3, 2.85 - 0.14 * absf(sin(i * 0.7)), 5.82), Vector3.ONE * 0.1, cols[i % 4])
-	tree(Vector3(-3.5, 0, 4.5), 1.3)
+	U.text(self, "УПРАВЛЕНИЕ\n\nGrip — взять вещь; за спиной — убрать в рюкзак\nТриггер — использовать (открыть коробку, выстрелить)\nB (правая рука) — РАЦИЯ: держи и говори\nКнопки на телефоне нажимай другой рукой\nМашины: руль — стик, выйти — grip", Vector3(-4.85, 1.9, 1), 0.1, Color.WHITE, 90)
+	U.text(self, "НАЧАЛО РАБОТЫ\n\n1. Достань телефон из рюкзака (рука за спину + grip)\n2. Приложение «Заказы» → «Принять»\n3. Магазин «Доставка» слева на улице: забери коробку\n4. Отнеси к двери квартиры или дома\n5. На деньги купи еду, VR, мебель, машину, дом", Vector3(4.85, 1.9, 1), 0.1, Color.WHITE, -90)
 
 # ---------- обезьяны ----------
 func _npcs() -> void:
@@ -477,25 +496,36 @@ func _npcs() -> void:
 		g["root"].position = pts[i % 4]
 		npcs.append(g)
 
+func _path_at(pts: Array, dist: float) -> Array:
+	var length := 0.0
+	for k in range(pts.size()):
+		length += pts[k].distance_to(pts[(k + 1) % pts.size()])
+	var d := fposmod(dist, length)
+	for k in range(pts.size()):
+		var a: Vector3 = pts[k]
+		var b: Vector3 = pts[(k + 1) % pts.size()]
+		var seg := a.distance_to(b)
+		if d <= seg:
+			return [a.lerp(b, d / maxf(seg, 0.001)), (b - a).normalized()]
+		d -= seg
+	return [pts[0], Vector3.FORWARD]
+
 func _update_npcs(delta: float) -> void:
 	var me := player.camera.global_position
+	var t := now()
 	for g in npcs:
 		var root: Node3D = g["root"]
+		var step := _path_at(g["points"], t * 1.1 + g["phase"] * 9.0)
+		var dir: Vector3 = step[1]
+		root.position = step[0]
 		var to_me := me - root.position
 		to_me.y = 0
 		var near := to_me.length() < 3.5 and wave_time > 0.0
 		root.visible = to_me.length() < 55.0
-		var goal: Vector3 = g["points"][g["target"]]
-		var to := goal - root.position
-		to.y = 0
-		var dir := to_me.normalized() if near else to.normalized()
-		if dir.length() > 0.5:
-			root.rotation.y = lerp_angle(root.rotation.y, atan2(-dir.x, -dir.z), minf(delta * 6, 1))
-		if not near:
-			root.position += dir * minf(1.1 * delta, to.length())
-			if to.length() < 0.2:
-				g["target"] = (g["target"] + 1) % 4
-		var s := sin(clock * 6 + g["phase"])
+		if near:
+			dir = to_me.normalized()
+		root.rotation.y = lerp_angle(root.rotation.y, atan2(-dir.x, -dir.z), minf(delta * 6, 1))
+		var s := sin(t * 6 + g["phase"])
 		root.position.y = 1.05 + (0.0 if near else absf(s) * 0.07)
 		g["arms"][0].rotation.x = 0.0 if near else s * 0.7
 		g["arms"][1].rotation.x = 0.0 if near else -s * 0.7
@@ -503,16 +533,19 @@ func _update_npcs(delta: float) -> void:
 		g["head"].rotation.z = sin(clock * 2 + g["phase"]) * 0.08
 
 func _sellers() -> void:
-	var places := [Vector3(-18, 1.15, -30.2), Vector3(18, 1.15, -35.5), Vector3(-22.8, 1.15, 8.4), Vector3(17.2, 1.15, 8.4),
-		Vector3(-22.8, 1.15, 17.6), Vector3(17.2, 1.15, 17.6), Vector3(-65.4, 1.15, 8.8), Vector3(58, 1.15, 9.2), Vector3(-65.4, 1.15, 19.2),
-		Vector3(83, 1.15, 18.2), Vector3(91, 1.15, 20.2), Vector3(99, 1.15, 20.2), Vector3(105, 1.15, 11.2)]
-	for i in range(places.size()):
+	var i := 0
+	for key in desks:
+		var dk: Dictionary = desks[key]
+		if not dk["seller"]:
+			continue
+		var d: Vector3 = dk["d"]
 		var g := U.gorilla(self, Color.from_hsv(i * 0.11, 0.55, 0.65))
-		g["root"].position = places[i] + Vector3(0, 0.3, 0)
-		g["root"].rotation.y = 0.0 if i in [2, 3, 6, 7, 9, 10, 11] else PI
+		g["root"].position = dk["pos"] + Vector3(0, dk["top"] + 0.45, 0)
+		g["root"].rotation.y = atan2(-d.x, -d.z)
 		U.part(g["root"], "box", Vector3(0, -0.48, -0.08), Vector3(0.24, 0.3, 0.02), Color(0.1, 0.5, 0.25))
 		U.text(g["root"], "Продавец: привет!", Vector3(0, 0.34, 0), 0.09, Color.WHITE, 180)
 		sellers.append(g)
+		i += 1
 
 # ---------- машины ----------
 func _cars() -> void:
@@ -523,23 +556,20 @@ func _cars() -> void:
 	for i in range(12):
 		var lane: Array = lanes[i % 6]
 		var dir: Vector3 = lane[1]
-		var car := U.node(self, lane[0] + dir * (i * 31.0 - 180.0) * 0.5)
+		var car := U.node(self, lane[0])
 		car.rotation.y = atan2(-dir.x, -dir.z)
 		var model := Models.car(car, colors[i % 5])
 		var wheels: Array = model["wheels"]
-		cars.append({"node": car, "dir": dir, "speed": 0.0, "wheels": wheels})
+		cars.append({"node": car, "dir": dir, "speed": 6.0, "wheels": wheels, "origin": lane[0], "len": 430.0, "start": i * 37.0})
 
 func _update_cars(delta: float) -> void:
+	var t := now()
 	for c in cars:
 		var car: Node3D = c["node"]
 		var dir: Vector3 = c["dir"]
-		var rel := player.camera.global_position - car.position
-		var ahead := rel.dot(dir)
-		var blocked := ahead > 0 and ahead < 7 and absf(rel.dot(dir.cross(Vector3.UP))) < 2.0 and rel.y < 3
-		c["speed"] = move_toward(c["speed"], 0.0 if blocked else 6.0, delta * (14.0 if blocked else 3.0))
-		car.position += dir * c["speed"] * delta
-		if car.position.dot(dir) > 215:
-			car.position -= dir * 430
+		var len: float = c["len"]
+		var along := fposmod(c["start"] + c["speed"] * t, len) - len / 2.0
+		car.position = c["origin"] + dir * along
 		for w in c["wheels"]:
 			w.rotate_x(-c["speed"] * delta / 0.33)
 

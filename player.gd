@@ -13,6 +13,8 @@ var origin: XROrigin3D
 var camera: XRCamera3D
 var shape_node: CollisionShape3D
 var torso: Dictionary
+var fur_now := Color(0.17, 0.14, 0.13)
+var skin_now := Color(0.42, 0.31, 0.27)
 var hands: Array = []
 var history: Array = []
 var was_touching := false
@@ -69,6 +71,20 @@ func _ready() -> void:
 	torso = U.gorilla(get_parent_node_3d(), fur, true)
 	for h in hands:
 		h["arm"].material_override = U.fur_mat(fur)
+
+# шерсть, куртка и шапка (стиль из телефона)
+func set_style(skin: int, jacket: int, hat: int) -> void:
+	var c: Color = U.SKINS[skin % U.SKINS.size()]
+	var s := c.lerp(Color(0.5, 0.38, 0.33), 0.3)
+	var roots: Array = [torso["root"]]
+	for h in hands:
+		roots += [h["model"], h["arm"]]
+	for r in roots:
+		U.recolor(r, fur_now, c)
+		U.recolor(r, skin_now, s)
+	fur_now = c
+	skin_now = s
+	U.dress(torso, jacket, hat, true)
 
 func _finger(parent: Node3D, pos: Vector3, yaw: float) -> Array:
 	var skin := Color(0.42, 0.31, 0.27)
