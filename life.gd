@@ -25,7 +25,8 @@ func _ready() -> void:
 			var w := U.node(b)
 			U.part(w, "box", Vector3(side * 0.2, 0, 0), Vector3(0.38, 0.015, 0.14), Color(0.3, 0.33, 0.4))
 			wings.append(w)
-		birds.append({"node": b, "wings": wings, "center": Vector3(700 + (i % 6) * 25.0 - 60, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30), "phase": i * 1.1}) if i >= 14 else birds.append({"node": b, "wings": wings, "center": Vector3((i % 6) * 35.0 - 88, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30), "phase": i * 1.3})
+		var cx := Vector3(700 + (i % 6) * 25.0 - 60, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30) if i >= 14 else Vector3((i % 6) * 35.0 - 88, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30)
+		birds.append({"node": b, "wings": wings, "center": cx, "phase": i * 1.3})
 	clouds = U.node(self)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
