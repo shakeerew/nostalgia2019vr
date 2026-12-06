@@ -144,8 +144,10 @@ func logic() -> void:
 	main.player.reset_motion()
 	await create_timer(1.5).timeout
 	# самолёт туда и лифт
+	main.places.phase_offset = 45.0 - fposmod(main.now(), 60.0)
 	main.places.board(main.places.planes[0])
-	await create_timer(11.0).timeout
+	assert(not main.places.flight.is_empty())
+	await create_timer(16.5).timeout
 	assert(main.player.global_position.x > 500)
 	main.places.ride(main.places.lifts[0])
 	await create_timer(1.0).timeout

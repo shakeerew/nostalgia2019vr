@@ -28,9 +28,11 @@ var last_hands := [Vector3.ZERO, Vector3.ZERO]
 # участки под магазинами (x, z, ширина, глубина), там нельзя строить высотки
 const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10, 8), Rect2(15, 2, 10, 8),
 	Rect2(-25, 16, 10, 8), Rect2(15, 16, 10, 8), Rect2(-68, 1.5, 12, 16), Rect2(52, -1, 22, 18), Rect2(-68, 17.5, 12, 9),
-	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12)]
+	Rect2(55, 16, 14, 13), Rect2(79, -1, 30, 25), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12), Rect2(-103, 6, 22, 16), Rect2(-111, 54, 22, 18)]
 const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
+var extra_routes: Array = []  # маршруты NPC из других мест
+var extra_lanes: Array = []  # полосы машин: [начало, направление, длина]
 var desks := {}  # ключ -> {pos, d, top, depth, seller}
 var env: Environment
 var sun: DirectionalLight3D
@@ -213,6 +215,8 @@ func _city() -> void:
 	_shop(Vector3(20, 0, 6), Vector3(10, 4, 8), Color(0.15, 0.55, 0.4), "Салон связи")
 	_shop(Vector3(-20, 0, 20), Vector3(10, 4, 8), Color(0.9, 0.5, 0.1), "Спиннеры и слаймы")
 	_shop(Vector3(20, 0, 20), Vector3(10, 4, 8), Color(0.2, 0.4, 0.75), "Продукты 24")
+	_electro(Vector3(-92, 0, 14))
+	_showroom(Vector3(62, 0, 6))
 	var colors := [Color(0.42, 0.48, 0.6), Color(0.68, 0.52, 0.45), Color(0.36, 0.45, 0.48), Color(0.75, 0.68, 0.55)]
 	var n := 0
 	for i in range(-4, 5):
@@ -254,6 +258,8 @@ func _city() -> void:
 func unlock_for_guest() -> void:
 	if is_instance_valid(house_lock):
 		house_lock.queue_free()
+	if places:
+		places.unlock_all_apts()
 
 func _drop(p: Vector3, yaw: float, kind: String) -> void:
 	var root := U.node(self, p)
@@ -327,29 +333,38 @@ func tree(p: Vector3, k: float) -> void:
 	st("ball", p + Vector3(0, 2.0, 0) * k, Vector3.ONE * 0.18 * k, Color(1, 0.85, 0.2))
 
 # Полое здание со входом и раздвижными дверями. Фасад смотрит в +Z.
-func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1.0) -> void:
+func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1.0, back_door := false) -> void:
 	var w := s.x / 2
 	var d := s.z / 2 * facing
-	var gap := 1.5
 	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color, false, false, "tile")
 	wall(p + Vector3(-w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
 	wall(p + Vector3(w, s.y / 2, 0), Vector3(0.25, s.y, s.z), color)
-	wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
-	for side in [-1.0, 1.0]:
-		wall(p + Vector3(side * (w + gap) / 2, s.y / 2, d), Vector3(w - gap, s.y, 0.25), color)
-		st("box", p + Vector3(side * (w + gap) / 2, 1.5, d + 0.14 * facing), Vector3((w - gap) * 0.7, 1.5, 0.03), Color.WHITE, false, true)
-	wall(p + Vector3(0, (s.y + 2.5) / 2, d), Vector3(gap * 2, s.y - 2.5, 0.25), color)
+	if back_door:
+		_door_side(p, s, color, -d, -facing, false)
+	else:
+		wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
+	_door_side(p, s, color, d, facing, true)
 	wall(p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), color.darkened(0.3))
 	st("box", p + Vector3(0, s.y + 0.26, 0), Vector3(s.x + 0.4, 0.12, s.z + 0.4), Color.WHITE)
 	for i in [-0.25, 0.25]:
 		st("box", p + Vector3(s.x * i, s.y - 0.06, 0), Vector3(0.4, 0.08, s.z * 0.6), Color.WHITE, false, true)
 	indoor.append(AABB(p - Vector3(w, 0, s.z / 2), s + Vector3(0, 0.3, 0)))
+
+# стена с раздвижной дверью; z — смещение стены, face — куда она смотрит наружу
+func _door_side(p: Vector3, s: Vector3, color: Color, z: float, face: float, windows: bool) -> void:
+	var w := s.x / 2
+	var gap := 1.5
+	for side in [-1.0, 1.0]:
+		wall(p + Vector3(side * (w + gap) / 2, s.y / 2, z), Vector3(w - gap, s.y, 0.25), color)
+		if windows:
+			st("box", p + Vector3(side * (w + gap) / 2, 1.5, z + 0.14 * face), Vector3((w - gap) * 0.7, 1.5, 0.03), Color.WHITE, false, true)
+	wall(p + Vector3(0, (s.y + 2.5) / 2, z), Vector3(gap * 2, s.y - 2.5, 0.25), color)
 	var leaves := []
 	for side in [-1.0, 1.0]:
-		var leaf := U.solid(self, p + Vector3(side * gap / 2, 1.25, d), Vector3(gap, 2.5, 0.08))
+		var leaf := U.solid(self, p + Vector3(side * gap / 2, 1.25, z), Vector3(gap, 2.5, 0.08))
 		U.part(leaf, "box", Vector3.ZERO, Vector3(gap - 0.04, 2.46, 0.06), Color(0.6, 0.85, 1, 0.35))
 		leaves.append({"node": leaf, "home": leaf.position.x, "side": side})
-	doors.append({"center": p + Vector3(0, 1, d), "leaves": leaves, "open": 0.0})
+	doors.append({"center": p + Vector3(0, 1, z), "leaves": leaves, "open": 0.0})
 
 func _shop(p: Vector3, s: Vector3, color: Color, title: String) -> void:
 	var f := 1.0 if p.z > 14 else -1.0
@@ -363,6 +378,30 @@ func _shop(p: Vector3, s: Vector3, color: Color, title: String) -> void:
 		st("box", p + Vector3(0, y, (-s.z / 2 + 0.4) * f), Vector3(s.x - 1, 0.08, 0.5), Color(0.4, 0.26, 0.14))
 		for i in range(14):
 			st("box", p + Vector3(-s.x / 2 + 0.9 + i * 0.62, y + 0.22, (-s.z / 2 + 0.4) * f), Vector3(0.3, 0.35, 0.2), cols[(i + row) % 4])
+
+# магазин электроники: телефоны, VR и электросамокаты
+func _electro(p: Vector3) -> void:
+	_shop(p, Vector3(18, 5, 14), Color(0.15, 0.2, 0.35), "Электроника")
+	for k in [[-4.0, "el_phones"], [0.0, "el_vr"], [4.0, "el_scooter"]]:
+		add_desk(k[1], p + Vector3(k[0], 0, -1.5), Vector3(0, 0, -1), 0.0, 0.0, false)
+	add_desk("Электроника", desks["Электроника"]["pos"], desks["Электроника"]["d"], 1.0, 0.8)
+	for x in [-5.0, 0.0, 5.0]:
+		wall(p + Vector3(x, 0.4, -4.2), Vector3(2.0, 0.8, 0.9), Color(0.25, 0.28, 0.35))
+	Models.scooter(self, Color(0.95, 0.4, 0.1)).position = p + Vector3(5, 0, -4.2) + Vector3(-0.8, 0.8, 0)
+	Models.scooter(self, Color(0.15, 0.7, 0.9)).position = p + Vector3(5, 0, -4.2) + Vector3(0.8, 0.8, 0)
+	U.text(self, "Телефоны", p + Vector3(-4, 3.4, 6.6), 0.4, Color.WHITE, 180)
+	U.text(self, "VR шлемы", p + Vector3(0, 3.4, 6.6), 0.4, Color.WHITE, 180)
+	U.text(self, "Электросамокаты\nтриггер при езде = wheelie", p + Vector3(5, 3.4, 6.6), 0.3, Color.WHITE, 180)
+
+# автосалон: машины на витрине
+func _showroom(p: Vector3) -> void:
+	var list := [["car_black", Vector3(-3.5, 0, -2.4), 0.0, "Внедорожник 8000 ₽"], ["car_gold", Vector3(0.0, 0, -2.4), 0.0, "Спорткар 6000 ₽"],
+		["car_blue", Vector3(3.5, 0, -2.4), 0.0, "Синяя 3500 ₽"], ["car_red", Vector3(0.5, 0, 2.3), PI / 2, "Красная 2000 ₽"]]
+	for e in list:
+		var car := U.node(self, p + e[1])
+		car.rotation.y = e[2]
+		Models.owned(e[0], car)
+		U.text(car, e[3], Vector3(0, 1.9, 0), 0.18).billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 func _mcdonalds(p: Vector3) -> void:
 	var red := Color(0.72, 0.08, 0.08)
@@ -400,6 +439,7 @@ func _ikea(p: Vector3) -> void:
 	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
 	add_desk("ikea", p + Vector3(0, 0, -5), Vector3(0, 0, 1), 0.9, 1.4)
 	add_desk("ikea_f1", p + Vector3(-9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
+	add_desk("ikea_f3", p + Vector3(0, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
 	add_desk("ikea_f2", p + Vector3(9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
@@ -481,7 +521,8 @@ func _npcs() -> void:
 	var colors := [Color(0.75, 0.2, 0.18), Color(0.15, 0.35, 0.85), Color(0.2, 0.65, 0.3), Color(0.95, 0.75, 0.15),
 		Color(0.6, 0.25, 0.75), Color(0.95, 0.45, 0.1), Color(0.9, 0.9, 0.92), Color(0.95, 0.45, 0.65)]
 	var routes := [[-34.0, 34.0, -7.0, -4.8], [-34.0, 34.0, 25.0, 27.0], [-12.0, 12.0, 8.0, 15.0], [-22.0, -14.0, -22.0, -19.0], [12.0, 24.0, -25.0, -21.0], [-70.0, -48.0, 14.0, 15.0], [48.0, 70.0, 14.0, 15.0], [-90.0, 90.0, -46.0, -44.0], [-90.0, 90.0, 44.0, 46.0], [-36.0, -34.0, -40.0, 20.0]]
-	for i in range(22):
+	routes += extra_routes
+	for i in range(22 + extra_routes.size() * 2):
 		var r: Array = routes[i % routes.size()]
 		var pts := [Vector3(r[0], 1.05, r[2]), Vector3(r[1], 1.05, r[2]), Vector3(r[1], 1.05, r[3]), Vector3(r[0], 1.05, r[3])]
 		# внутри магазинов ходят по прямой перед прилавком
@@ -553,14 +594,14 @@ func _cars() -> void:
 	var lanes := [[Vector3(0, 0, -10), Vector3(1, 0, 0)], [Vector3(0, 0, -14), Vector3(-1, 0, 0)],
 		[Vector3(0, 0, 34), Vector3(1, 0, 0)], [Vector3(0, 0, 30), Vector3(-1, 0, 0)],
 		[Vector3(-40, 0, 0), Vector3(0, 0, -1)], [Vector3(40, 0, 0), Vector3(0, 0, 1)]]
-	for i in range(12):
-		var lane: Array = lanes[i % 6]
+	for i in range(12 + extra_lanes.size() * 3):
+		var lane: Array = lanes[i % 6] if i < 12 else extra_lanes[(i - 12) % extra_lanes.size()]
 		var dir: Vector3 = lane[1]
 		var car := U.node(self, lane[0])
 		car.rotation.y = atan2(-dir.x, -dir.z)
-		var model := Models.car(car, colors[i % 5])
+		var model := Models.car_variant(car, colors[i % 5], i % 3)
 		var wheels: Array = model["wheels"]
-		cars.append({"node": car, "dir": dir, "speed": 6.0, "wheels": wheels, "origin": lane[0], "len": 430.0, "start": i * 37.0})
+		cars.append({"node": car, "dir": dir, "speed": 6.0, "wheels": wheels, "origin": lane[0], "len": lane[2] if lane.size() > 2 else 430.0, "start": i * 37.0})
 
 func _update_cars(delta: float) -> void:
 	var t := now()

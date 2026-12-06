@@ -12,7 +12,8 @@ var clock := 0.0
 func _ready() -> void:
 	var colors := [Color(0.55, 0.35, 0.18), Color(0.9, 0.85, 0.75), Color(0.2, 0.18, 0.17), Color(0.75, 0.5, 0.2)]
 	var spots := [Vector3(-9, 0, -6), Vector3(10, 0, 14), Vector3(-30, 0, 26), Vector3(30, 0, -6), Vector3(-55, 0, 40),
-		Vector3(60, 0, 40), Vector3(0, 0, 150), Vector3(-60, 0, 152), Vector3(75, 0, 24), Vector3(-80, 0, -45)]
+		Vector3(60, 0, 40), Vector3(0, 0, 150), Vector3(-60, 0, 152), Vector3(75, 0, 24), Vector3(-80, 0, -45),
+		Vector3(670, 0, 10), Vector3(730, 0, 15), Vector3(700, 0, 45), Vector3(660, 0, -20), Vector3(740, 0, -20), Vector3(700, 0, 90)]
 	for i in range(spots.size()):
 		_dog(spots[i], colors[i % 4], i)
 	for i in range(18):
@@ -24,7 +25,7 @@ func _ready() -> void:
 			var w := U.node(b)
 			U.part(w, "box", Vector3(side * 0.2, 0, 0), Vector3(0.38, 0.015, 0.14), Color(0.3, 0.33, 0.4))
 			wings.append(w)
-		birds.append({"node": b, "wings": wings, "center": Vector3((i % 6) * 35.0 - 88, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30), "phase": i * 1.3})
+		birds.append({"node": b, "wings": wings, "center": Vector3(700 + (i % 6) * 25.0 - 60, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30), "phase": i * 1.1}) if i >= 14 else birds.append({"node": b, "wings": wings, "center": Vector3((i % 6) * 35.0 - 88, 8.0 + (i % 5) * 2.0, (i % 3) * 40.0 - 30), "phase": i * 1.3})
 	clouds = U.node(self)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7

@@ -114,6 +114,8 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 	l.modulate = color
 	l.position = pos
 	l.rotation_degrees.y = rot_y
+	l.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+	l.visibility_range_end = clampf(height * 70.0, 14.0, 130.0)
 	parent.add_child(l)
 	return l
 

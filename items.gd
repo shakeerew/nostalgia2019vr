@@ -7,6 +7,9 @@ const Phone = preload("res://phone.gd")
 const FX = preload("res://fx.gd")
 const NAMES := {"banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
 const LIBRARY := {"q1": ["banana", "bubbles"], "q2": ["banana", "shooter", "bubbles"], "q3": ["banana", "shooter", "boxing", "bubbles", "snow"]}
+const FURNITURE_SIZE := {"sofa": Vector3(1.7, 0.7, 0.8), "chair": Vector3(0.5, 0.9, 0.45), "table": Vector3(1.1, 0.6, 0.8), "lamp": Vector3(0.35, 1.2, 0.35),
+	"shelf": Vector3(0.9, 1.4, 0.3), "bed": Vector3(1.1, 0.4, 1.9), "plant": Vector3(0.35, 0.7, 0.35), "tv": Vector3(1.1, 0.7, 0.2),
+	"sink": Vector3(0.7, 0.9, 0.45), "toilet": Vector3(0.4, 0.55, 0.6), "bath": Vector3(0.8, 0.5, 1.7), "fridge": Vector3(0.7, 1.7, 0.65)}
 const PICKUP := Vector3(-59.5, 0, 7.5)
 const VIDEO_CHANNELS := ["Снежное шоу", "Прыгающие мячи", "Гонки"]
 
@@ -48,6 +51,7 @@ var job: Dictionary = {}
 var drive: Node3D
 var my_cars: Array = []
 var has_house := false
+var has_apts := [false, false, false]
 var latched := [false, false]
 var away := [0.0, 0.0]
 var press_wait := 0.0
@@ -199,6 +203,18 @@ func add_item(look: String, pos: Vector3, yaw := 0.0) -> Dictionary:
 	var item := add_grab(kind, n, radius)
 	item["look"] = look
 	item["owned"] = true
+	if kind == "furniture":
+		var size: Vector3 = FURNITURE_SIZE.get(look, Vector3(0.6, 0.6, 0.6))
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = size
+		cs.shape = shape
+		body.add_child(cs)
+		body.collision_layer = 4
+		body.collision_mask = 0
+		n.add_child(body)
+		item["body"] = body
 	if kind == "box":
 		item["content"] = look.trim_prefix("box_")
 		item["lid"] = n.get_node("Lid")
@@ -364,6 +380,8 @@ func _behind(pos: Vector3) -> bool:
 	return local.z > 0.02 and local.y < 0.15 and local.length() < 0.6
 
 func _release(item: Dictionary) -> void:
+	if item.has("body"):
+		item["body"].collision_layer = 4
 	item["hand"] = null
 	item["fall"] = true
 	item["vel"] = Vector3.ZERO
@@ -392,6 +410,8 @@ func _grab_input(h: Dictionary) -> void:
 				found["hand"] = h
 				found["fall"] = false
 				h["held"] = found
+				if found.has("body"):
+					found["body"].collision_layer = 0
 			FX.play(self, "grab", grip.global_position)
 			player.buzz(h)
 	elif not down and h["held"] != null:
@@ -546,13 +566,17 @@ func _shops() -> void:
 	_stand_at("Салон связи", [["Телефон", 800, "phone"]])
 	_stand_at("Спиннеры и слаймы", [["Спиннер", 150, "spinner"]])
 	_stand_at("Продукты 24", [["Мандарин", 40, "fruit"]])
-	_stand_at("Автосалон", [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"]])
-	_stand_at("Агентство жилья", [["Новый дом", 5000, "house"]])
+	_stand_at("Электроника", [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]], 0.6)
+	_stand_at("el_vr", [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]], 0.6)
+	_stand_at("el_scooter", [["Электросамокат оранж.", 900, "scooter_1"], ["Электросамокат голубой", 1100, "scooter_2"]], 0.6)
+	_stand_at("Автосалон", [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"], ["Спорткар", 6000, "car_gold"], ["Внедорожник", 8000, "car_black"]])
+	_stand_at("Агентство жилья", [["Новый дом", 5000, "house"], ["Квартира, 1 этаж", 2500, "apt0"], ["Квартира, 2 этаж", 3500, "apt1"], ["Квартира, 3 этаж", 4500, "apt2"]])
 	_stand_at("mall0", [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Мороженое", 60, "icecream"], ["Сок", 50, "juice"]])
 	_stand_at("mall1", [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]])
 	_stand_at("mall2", [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]])
 	_stand_at("mall3", [["Бластер", 300, "gun"], ["Спиннер", 150, "spinner"], ["Мандарин", 40, "fruit"]])
 	_stand_at("ikea_f1", [["Диван", 400, "sofa"], ["Стул", 100, "chair"], ["Стол", 200, "table"], ["Лампа", 150, "lamp"]], 0.9)
+	_stand_at("ikea_f3", [["Телевизор", 500, "tv"], ["Раковина", 250, "sink"], ["Унитаз", 300, "toilet"], ["Ванна", 450, "bath"], ["Холодильник", 600, "fridge"]], 0.9)
 	_stand_at("ikea_f2", [["Шкаф", 300, "shelf"], ["Кровать", 600, "bed"], ["Цветок", 80, "plant"]], 0.9)
 	for spot in [Vector3(2.2, 1.0, -3.8), Vector3(60.0, 1.0, 28.4)]:
 		var panel := U.node(self, spot)
@@ -588,7 +612,7 @@ func _stand(pos: Vector3, goods: Array, yaw := 0.0, d := Vector3.ZERO) -> void:
 		button(n, Vector3(0, 0.2 - i * 0.18 + 0.1, 0), Vector3(0.6, 0.15, 0.08), Color(0.15, 0.4, 0.7), "%s  %d ₽" % [goods[i][0], goods[i][1]], buy.bind(goods[i][2], goods[i][1], pos, d))
 
 func buy(what: String, price: int, at: Vector3, d := Vector3.ZERO) -> void:
-	if money < price or (what == "house" and has_house) or (what.begins_with("car") and what in my_cars):
+	if money < price or (what == "house" and has_house) or (what.begins_with("apt") and has_apts[int(what.trim_prefix("apt"))]) or ((what.begins_with("car") or what.begins_with("scooter")) and what in my_cars):
 		FX.play(self, "no", at)
 		return
 	money -= price
@@ -598,7 +622,10 @@ func buy(what: String, price: int, at: Vector3, d := Vector3.ZERO) -> void:
 		_release(add_item("box_" + what, spot))
 	elif what == "house":
 		_unlock_house()
-	elif what.begins_with("car"):
+	elif what.begins_with("apt"):
+		has_apts[int(what.trim_prefix("apt"))] = true
+		_unlock_apts()
+	elif what.begins_with("car") or what.begins_with("scooter"):
 		_my_car(what)
 	elif what.begins_with("phone"):
 		_new_phone(what, spot)
@@ -704,14 +731,15 @@ func _take_parcel() -> void:
 func _my_car(kind: String, at = null, yaw := PI) -> void:
 	var idx := my_cars.size()
 	my_cars.append(kind)
-	var pos: Vector3 = at if at != null else Vector3(50.0 + (idx % 5) * 5.5, 0, -25.0)
+	var pos: Vector3 = at if at != null else Vector3(50.0 + (idx % 5) * 5.5, 0, -22.5 - (idx / 5 % 2) * 5.5)
 	var car := U.node(self, pos)
 	car.rotation.y = yaw
 	car.set_meta("kind", kind)
 	car_nodes.append(car)
-	Models.car(car, Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85), true)
-	button(car, Vector3(0.93, 0.95, 0), Vector3(0.3, 0.2, 0.06), Color(0.2, 0.7, 0.3), "", enter_car.bind(car)).rotation.y = PI / 2
-	button(car, Vector3(0, 0.95, -0.55), Vector3(0.24, 0.12, 0.05), Color(0.9, 0.5, 0.1), "Выйти", exit_car)
+	Models.owned(kind, car)
+	var scooter := kind.begins_with("scooter")
+	button(car, Vector3(0.45 if scooter else 0.93, 0.7 if scooter else 0.95, 0), Vector3(0.3, 0.2, 0.06), Color(0.2, 0.7, 0.3), "", enter_car.bind(car)).rotation.y = PI / 2
+	button(car, Vector3(0, 0.95, -0.55) if not scooter else Vector3(0.3, 1.1, -0.6), Vector3(0.24, 0.12, 0.05), Color(0.9, 0.5, 0.1), "Выйти", exit_car)
 	U.text(car, "Моя машина: кнопка на двери", Vector3(0, 1.8, 0), 0.12).billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 func car_list() -> Array:
@@ -722,7 +750,7 @@ func car_list() -> Array:
 	return list
 
 func drive_kind() -> String:
-	return drive.get_meta("kind") if drive != null else ""
+	return drive.get_meta("kind", "") if drive != null else ""
 
 # ---------- чужие вещи: видны и берутся ----------
 func add_proxy(look: String, pos: Vector3, yaw: float, owner_id: String) -> Dictionary:
@@ -764,6 +792,8 @@ func enter_car(car: Node3D) -> void:
 
 func _seat() -> void:
 	var seat := drive.to_global(Vector3(0, 1.4, 0.2))
+	if drive.get_meta("kind", "").begins_with("scooter"):
+		seat = drive.get_node("Pivot").to_global(Vector3(0, 1.45, 0.05))
 	player.global_position += seat - player.camera.global_position
 
 func exit_car() -> void:
@@ -779,6 +809,11 @@ func exit_car() -> void:
 	_save()
 	player.reset_motion()
 
+func _unlock_apts() -> void:
+	for i in range(3):
+		if has_apts[i]:
+			world.places.unlock_apt(i)
+
 func _unlock_house() -> void:
 	has_house = true
 	if is_instance_valid(world.house_lock):
@@ -792,7 +827,8 @@ func _economy(delta: float) -> void:
 		var right: Vector2 = player.hands[1]["grip"].get_vector2("primary")
 		var lstick: Vector2 = player.hands[0]["grip"].get_vector2("primary")
 		var forward := -drive.global_basis.z
-		var target := right.y * 14.0 if absf(right.y) > 0.12 else 0.0
+		var scooter: bool = drive.get_meta("kind", "").begins_with("scooter")
+		var target := right.y * (9.0 if scooter else 14.0) if absf(right.y) > 0.12 else 0.0
 		drive_speed = move_toward(drive_speed, target, delta * (9.0 if target != 0.0 else 16.0))
 		var steer := clampf(right.x + lstick.x, -1.0, 1.0)
 		drive.rotate_y(-steer * clampf(drive_speed / 3.0, -1.0, 1.0) * 1.7 * delta)
@@ -803,6 +839,11 @@ func _economy(delta: float) -> void:
 				drive_speed = 0.0
 			else:
 				drive.position += forward * drive_speed * delta
+		if scooter:
+			# wheelie: держи триггер правой руки, пока едешь
+			var pivot: Node3D = drive.get_node("Pivot")
+			var lift := 0.7 if player.hands[1]["grip"].get_float("trigger") > 0.5 and drive_speed > 1.5 else 0.0
+			pivot.rotation.x = lerpf(pivot.rotation.x, lift, minf(delta * 5.0, 1.0))
 		_seat()
 	var bin: Vector3 = get_meta("bin")
 	for item in grabs.duplicate():
@@ -841,7 +882,7 @@ func _save() -> void:
 	var spot: Vector3 = return_pos if game != "" else player.global_position
 	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "house": has_house, "cars": car_list().map(func(c): return {"k": c[0], "p": [c[1], c[2], c[3]], "yaw": c[4]}), "things": things,
+		f.store_string(JSON.stringify({"money": money, "house": has_house, "apts": has_apts, "cars": car_list().map(func(c): return {"k": c[0], "p": [c[1], c[2], c[3]], "yaw": c[4]}), "things": things,
 			"gifts": gifts, "phones": phone_places, "style": style, "player": _v(spot), "day": world.day_time}))
 
 func _vec(a) -> Vector3:
@@ -860,6 +901,10 @@ func load_game() -> void:
 	money = int(data.get("money", 500))
 	if data.get("house", false):
 		_unlock_house()
+	var saved_apts = data.get("apts")
+	if saved_apts is Array and saved_apts.size() == 3:
+		has_apts = saved_apts.map(func(v): return v == true)
+		_unlock_apts()
 	for c in data.get("cars", []):
 		if c is String:
 			_my_car(c)

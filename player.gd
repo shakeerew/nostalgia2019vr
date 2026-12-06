@@ -25,7 +25,7 @@ var driving := false
 func _ready() -> void:
 	position = SPAWN
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 5
 	floor_stop_on_slope = false
 	floor_snap_length = 0.0
 	shape_node = CollisionShape3D.new()
@@ -142,7 +142,7 @@ func _physics_process(delta: float) -> void:
 				count += 1
 		else:
 			var from := camera.global_position
-			var q := PhysicsRayQueryParameters3D.create(from, p + (p - from).normalized() * REACH, 1)
+			var q := PhysicsRayQueryParameters3D.create(from, p + (p - from).normalized() * REACH, 5)
 			var hit := space.intersect_ray(q)
 			if hit:
 				h["touch"] = true

@@ -3,19 +3,23 @@ extends Node3D
 const U = preload("res://u.gd")
 const FX = preload("res://fx.gd")
 const FLIGHT := 10.0
+const CYCLE := 60.0  # рейсы по общему времени: вылет в конце каждой минуты
 const PARK := Vector3(150, 0, 8)
 const AIRPORT := Vector3(-170, 0, 12)
 const CITY := Vector3(700, 0, 0)
+const APT := Vector3(-100, 0, 62)
 
 var world: Node3D
 var planes: Array = []
 var flight: Dictionary = {}
 var lifts: Array = []
+var phase_offset := 0.0
 
 func build() -> void:
 	_trampolines()
 	_airport()
 	_moscow()
+	_apartments()
 
 func _trampolines() -> void:
 	var p := PARK
@@ -54,43 +58,122 @@ func _plane(pos: Vector3, to_city: bool) -> void:
 		for z in [-0.75, 0.75]:
 			U.part(n, "box", Vector3(-3 + i * 1.5, 1.35, z), Vector3(0.55, 0.5, 0.7), stripe)
 			U.part(n, "box", Vector3(-2.75 + i * 1.5, 1.75, z), Vector3(0.12, 0.9, 0.7), stripe)
-	var plane := {"node": n, "home": pos, "to_city": to_city}
+	var plane := {"node": n, "home": pos, "to_city": to_city, "seat": 0}
+	planes.append(plane)
 	var sign := U.node(n, Vector3(-3, 0, -2.4))
 	U.part(sign, "box", Vector3(0, 0.4, 0), Vector3(0.08, 0.8, 0.08), Color(0.2, 0.2, 0.2))
-	world.items.button(sign, Vector3(0, 0.9, 0), Vector3(1.0, 0.3, 0.1), Color(0.15, 0.6, 0.25), "Лететь в Москва-Сити" if to_city else "Лететь домой", board.bind(plane)).rotation.y = PI
+	world.items.button(sign, Vector3(0, 0.9, 0), Vector3(1.0, 0.3, 0.1), Color(0.15, 0.6, 0.25), "Сесть в самолёт: Москва-Сити" if to_city else "Сесть в самолёт: домой", board.bind(plane)).rotation.y = PI
 	planes.append(plane)
 
 func _airport() -> void:
 	var p := AIRPORT
-	world._room(p + Vector3(0, 0, 8), Vector3(26, 6, 12), Color(0.75, 0.8, 0.86), Color(0.7, 0.72, 0.76), -1.0)
-	U.text(world, "АЭРОПОРТ", p + Vector3(0, 4.7, 1.7), 1.4, Color(0.1, 0.25, 0.6), 180)
-	for x in [-8.0, -4.0, 4.0, 8.0]:
-		world.wall(p + Vector3(x, 0.3, 11), Vector3(2.6, 0.6, 0.8), Color(0.2, 0.3, 0.55))
-	world.st("box", p + Vector3(-5, 0.02, 40), Vector3(90, 0.03, 12), Color(0.25, 0.26, 0.3), false, false, "asphalt")
-	for i in range(14):
-		world.st("box", p + Vector3(-47 + i * 6.5, 0.04, 40), Vector3(3, 0.01, 0.3), Color.WHITE)
+	var t := p + Vector3(0, 0, 14)
+	world._room(t, Vector3(44, 7, 16), Color(0.75, 0.8, 0.86), Color(0.7, 0.72, 0.76), -1.0, true)
+	U.text(world, "АЭРОПОРТ", t + Vector3(0, 5.6, -8.3), 1.6, Color(0.1, 0.25, 0.6), 180)
+	# стойки регистрации, скамейки и кафе
+	for x in [-6.0, 0.0, 6.0]:
+		world.wall(t + Vector3(x, 0.5, -2), Vector3(3.6, 1.0, 0.9), Color(0.2, 0.3, 0.55))
+		U.text(world, "Регистрация", t + Vector3(x, 1.6, -2.5), 0.2, Color.WHITE, 180)
+	for x in [-18.0, -14.0, 14.0, 18.0]:
+		world.wall(t + Vector3(x, 0.25, 3), Vector3(3, 0.5, 0.8), Color(0.3, 0.32, 0.4))
+	world.wall(t + Vector3(-17, 0.55, -4.5), Vector3(5, 1.1, 1.2), Color(0.55, 0.3, 0.15), "wood")
+	U.text(world, "Кафе", t + Vector3(-17, 2.6, -5.2), 0.6, Color(1, 0.85, 0.3), 180)
+	world.add_desk("air_cafe", t + Vector3(-17, 0, -4.5), Vector3(0, 0, -1), 1.1, 1.2)
+	world.items._stand_at("air_cafe", [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Сок", 50, "juice"], ["Мороженое", 60, "icecream"]])
+	for x in [-23.0, -21.0, -19.0, -15.0, -13.0]:
+		world._table(t + Vector3(x, 0, 2.2 if x < -17 else 0.5))
+	# рукав к самолёту: от задней двери терминала до борта
+	var z0 := t.z + 8.0
+	var z1 := p.z + 40.0 - 1.4
+	var tube := Vector3(p.x - 2.0, 0, (z0 + z1) / 2)
+	var length := z1 - z0
+	world.st("box", tube + Vector3(0, 0.04, 0), Vector3(2.8, 0.08, length), Color(0.35, 0.37, 0.42))
+	for s in [-1.0, 1.0]:
+		var wallb := U.solid(world, tube + Vector3(s * 1.45, 1.4, 0), Vector3(0.12, 2.8, length))
+		U.part(wallb, "box", Vector3(0, -0.5, 0), Vector3(0.12, 1.8, length), Color(0.85, 0.87, 0.92))
+		U.part(wallb, "box", Vector3(0, 0.5, 0), Vector3(0.08, 1.0, length), Color(0.6, 0.8, 1.0, 0.3))
+	world.wall(tube + Vector3(0, 2.85, 0), Vector3(3.0, 0.2, length), Color(0.85, 0.87, 0.92))
+	world.indoor.append(AABB(tube - Vector3(1.5, 0, length / 2), Vector3(3, 3, length)))
+	U.text(world, "Посадка на рейс →", t + Vector3(-2, 3.0, 7.7), 0.3, Color(0.1, 0.25, 0.6))
+	world.st("box", p + Vector3(-5, 0.02, 40), Vector3(110, 0.03, 14), Color(0.25, 0.26, 0.3), false, false, "asphalt")
+	for i in range(16):
+		world.st("box", p + Vector3(-52 + i * 6.5, 0.04, 40), Vector3(3, 0.01, 0.3), Color.WHITE)
 	_plane(p + Vector3(0, 0, 40), true)
-	U.text(world, "Самолёт за терминалом →", p + Vector3(15, 2.5, 6), 0.4, Color.BLACK)
+	world.extra_routes.append([-215.0, -125.0, 24.0, 26.0])
 
 func _moscow() -> void:
 	var c := CITY
-	U.solid(world, c + Vector3(0, -0.5, 0), Vector3(240, 1, 240))
-	world.st("box", c + Vector3(0, -0.5, 0), Vector3(240, 1, 240), Color(0.85, 0.87, 0.92), false, false, "snow")
+	var size := 380.0
+	U.solid(world, c + Vector3(0, -0.5, 0), Vector3(size, 1, size))
+	world.st("box", c + Vector3(0, -0.5, 0), Vector3(size, 1, size), Color(0.85, 0.87, 0.92), false, false, "snow")
 	for s in [-1.0, 1.0]:
-		world.wall(c + Vector3(120 * s, 4, 0), Vector3(1, 8, 240), Color(0.5, 0.55, 0.65))
-		world.wall(c + Vector3(0, 4, 120 * s), Vector3(240, 8, 1), Color(0.5, 0.55, 0.65))
-	U.text(world, "МОСКВА-СИТИ", c + Vector3(0, 7, -20), 2.6, Color(1, 0.85, 0.25))
-	var glass := [Color(0.25, 0.45, 0.7), Color(0.2, 0.55, 0.6), Color(0.55, 0.45, 0.3), Color(0.35, 0.38, 0.55)]
-	for i in range(12):
-		var a := i * TAU / 12.0
-		var at := c + Vector3(cos(a) * 75, 0, sin(a) * 75)
-		var h := 45.0 + (i * 17) % 40
-		world.wall(at + Vector3(0, h / 2, 0), Vector3(11, h, 11), glass[i % 4], "tile")
-		for k in range(int(h / 4)):
-			world.st("box", at + Vector3(0, 3 + k * 4.0, 0), Vector3(11.1, 0.5, 11.1), Color.WHITE, false, k % 3 == 0)
-	for i in range(3):
-		_enterable(c + Vector3(-30 + i * 30.0, 0, -38), 34.0 + i * 10.0, glass[i], i)
-	_plane(c + Vector3(0, 0, 25), false)
+		world.wall(c + Vector3(size / 2 * s, 4, 0), Vector3(1, 8, size), Color(0.5, 0.55, 0.65))
+		world.wall(c + Vector3(0, 4, size / 2 * s), Vector3(size, 8, 1), Color(0.5, 0.55, 0.65))
+	U.text(world, "МОСКВА-СИТИ", c + Vector3(0, 9, -48), 3.2, Color(1, 0.85, 0.25))
+	# дороги с машинами
+	var lanes := []
+	for z in [-75.0, 75.0]:
+		world.st("box", c + Vector3(0, 0.02, z), Vector3(size - 4, 0.03, 10), Color(0.25, 0.26, 0.3), false, false, "asphalt")
+		for i in range(-30, 31):
+			world.st("box", c + Vector3(i * 6.0, 0.04, z), Vector3(2.4, 0.01, 0.18), Color(1, 0.9, 0.5))
+		lanes.append([c + Vector3(0, 0, z - 2.5), Vector3(1, 0, 0), size - 10])
+		lanes.append([c + Vector3(0, 0, z + 2.5), Vector3(-1, 0, 0), size - 10])
+	for x in [-100.0, 100.0]:
+		world.st("box", c + Vector3(x, 0.02, 0), Vector3(10, 0.03, size - 4), Color(0.25, 0.26, 0.3), false, false, "asphalt")
+		for i in range(-30, 31):
+			world.st("box", c + Vector3(x, 0.04, i * 6.0), Vector3(0.18, 0.01, 2.4), Color(1, 0.9, 0.5))
+		lanes.append([c + Vector3(x - 2.5, 0, 0), Vector3(0, 0, 1), size - 10])
+		lanes.append([c + Vector3(x + 2.5, 0, 0), Vector3(0, 0, -1), size - 10])
+	world.extra_lanes += lanes
+	# небоскрёбы в стиле Москва-Сити
+	var glass := [Color(0.25, 0.45, 0.7), Color(0.2, 0.55, 0.6), Color(0.55, 0.5, 0.4), Color(0.35, 0.4, 0.6)]
+	var n := 0
+	for z in [-125.0, 125.0]:
+		for i in range(-4, 5):
+			if absf(i * 38.0) > 150 or (absf(i * 38.0) < 20 and z < 0):
+				continue
+			_skyscraper(c + Vector3(i * 38.0, 0, z), 60.0 + (n * 23) % 70, glass[n % 4], n % 4)
+			n += 1
+	for x in [-155.0, 155.0]:
+		for z in [-40.0, 10.0, 60.0]:
+			_skyscraper(c + Vector3(x, 0, z), 55.0 + (n * 19) % 60, glass[n % 4], n % 4)
+			n += 1
+	for i in range(5):
+		_enterable(c + Vector3(-60 + i * 30.0, 0, -35), 30.0 + i * 8.0, glass[i % 4], i)
+	# кафе, парк и живность
+	var cafe := c + Vector3(55, 0, 30)
+	world._room(cafe, Vector3(16, 4.4, 10), Color(0.75, 0.45, 0.2), Color(0.5, 0.35, 0.25), 1.0)
+	U.text(world, "КАФЕ  Сити", cafe + Vector3(0, 3.6, 5.3), 0.9, Color(1, 0.9, 0.5))
+	world.wall(cafe + Vector3(0, 0.55, -3), Vector3(7, 1.1, 1), Color(0.85, 0.82, 0.76))
+	world.add_desk("msk_cafe", cafe + Vector3(0, 0, -3), Vector3(0, 0, 1), 1.1, 1.0)
+	world.items._stand_at("msk_cafe", [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Сок", 50, "juice"], ["Мороженое", 60, "icecream"]])
+	for x in [-5.0, 5.0]:
+		world._table(cafe + Vector3(x, 0, 0.5))
+	for k in range(7):
+		world.tree(c + Vector3(-80 + k * 27.0, 0, 28.0), 1.8)
+	world.extra_routes.append_array([[c.x - 90, c.x - 10, 20.0, 24.0], [c.x + 10, c.x + 90, -60.0, -56.0], [c.x - 90, c.x + 90, 55.0, 57.0]])
+	_plane(c + Vector3(0, 0, 160), false)
+	world.st("box", c + Vector3(-5, 0.02, 160), Vector3(110, 0.03, 14), Color(0.25, 0.26, 0.3), false, false, "asphalt")
+	for i in range(16):
+		world.st("box", c + Vector3(-52 + i * 6.5, 0.04, 160), Vector3(3, 0.01, 0.3), Color.WHITE)
+
+# высотка: ступенчатый стеклянный корпус и шпиль
+func _skyscraper(at: Vector3, h: float, color: Color, kind: int) -> void:
+	var w := 12.0 + kind * 1.5
+	world.wall(at + Vector3(0, h * 0.35, 0), Vector3(w, h * 0.7, w), color, "tile")
+	world.wall(at + Vector3(0, h * 0.7 + h * 0.15, 0), Vector3(w * 0.8, h * 0.3, w * 0.8), color.lightened(0.1), "tile")
+	if kind == 0:
+		world.st("box", at + Vector3(0, h * 0.95, 0), Vector3(w * 0.5, h * 0.12, w * 0.5), color.darkened(0.2))
+		world.st("cone", at + Vector3(0, h * 1.12, 0), Vector3(w * 0.3, h * 0.25, w * 0.3), Color(0.75, 0.78, 0.85))
+	elif kind == 1:
+		world.st("box", at + Vector3(w * 0.15, h * 0.95, 0), Vector3(w * 0.35, h * 0.12, w * 0.7), color.darkened(0.2))
+	elif kind == 2:
+		world.st("cyl", at + Vector3(0, h * 1.0, 0), Vector3(w * 0.45, h * 0.15, w * 0.45), Color(0.8, 0.82, 0.88))
+		world.st("cone", at + Vector3(0, h * 1.14, 0), Vector3(w * 0.2, h * 0.14, w * 0.2), Color(0.9, 0.9, 0.95))
+	else:
+		world.st("box", at + Vector3(0, h * 0.94, 0), Vector3(w * 0.45, h * 0.1, w * 0.45), color.darkened(0.3))
+	for k in range(int(h / 6)):
+		world.st("box", at + Vector3(0, 4 + k * 6.0, 0), Vector3(w + 0.1, 0.35, w + 0.1) if k * 6 < h * 0.7 else Vector3(w * 0.8 + 0.1, 0.35, w * 0.8 + 0.1), Color.WHITE, false, k % 4 == 0)
 
 # башня с лобби и смотровым этажом с панорамными окнами
 func _enterable(p: Vector3, height: float, color: Color, index: int) -> void:
@@ -113,6 +196,9 @@ func _enterable(p: Vector3, height: float, color: Color, index: int) -> void:
 	U.text(world, "Смотровая, этаж %d" % int(height / 3), top + Vector3(0, 2.9, -5.8), 0.35)
 	world.items.add_item("sofa", top + Vector3(3, 0.35, 2))["owned"] = false
 	world.indoor.append(AABB(top - Vector3(7, 0.3, 6), Vector3(14, 4, 12)))
+	var outside := U.node(self, p + Vector3(2.6, 0.95, 6.7))
+	world.items.button(outside, Vector3.ZERO, Vector3(0.7, 0.3, 0.1), Color(0.85, 0.6, 0.1), "Лифт на смотровую", ride.bind(top + Vector3(-3, 0.5, 0)))
+	U.text(world, "ЛИФТ ↑", p + Vector3(2.6, 1.4, 6.7), 0.14)
 	for pair in [[p + Vector3(4, 0, -3), top + Vector3(-3, 0.5, 0), "Лифт наверх"], [top + Vector3(-5, 0, -3), p + Vector3(0, 0.5, 2), "Лифт вниз"]]:
 		var n := U.node(self, pair[0] + Vector3(0, 0.85, 0))
 		world.items.button(n, Vector3.ZERO, Vector3(0.6, 0.3, 0.1), Color(0.85, 0.6, 0.1), pair[2], ride.bind(pair[1]))
@@ -125,37 +211,138 @@ func ride(to: Vector3) -> void:
 	player.reset_motion()
 	FX.play(world, "open", to + Vector3(0, 1, 0))
 
+# рейсы идут по общему времени: все, кто сел, взлетают и приземляются одновременно
+func _phase() -> float:
+	return fposmod(world.now() + phase_offset, CYCLE)
+
+func _seat_spot(plane: Dictionary) -> Vector3:
+	var k: int = plane["seat"]
+	return Vector3(-3.5 + (k / 2) * 1.5, 1.95, -0.75 if k % 2 == 0 else 0.75)
+
 func board(plane: Dictionary) -> void:
 	if not flight.is_empty() or world.items.game != "":
+		return
+	if _phase() >= CYCLE - FLIGHT:
+		FX.play(world, "no", plane["node"].global_position)
 		return
 	world.items.exit_car()
 	world.player.reset_motion()
 	world.player.frozen = true
-	flight = {"plane": plane, "time": 0.0, "label": U.text(plane["node"], "", Vector3(-4.5, 2.4, 0), 0.18, Color.WHITE, 90)}
+	var id: String = str(world.items.net.my_id) if world.items.net else ""
+	plane["seat"] = absi(id.hash()) % 10
+	flight = {"plane": plane, "flying": false, "label": U.text(plane["node"], "", Vector3(-4.5, 2.7, 0), 0.18, Color.WHITE, 90)}
 	FX.loop(plane["node"], "engine", Vector3.ZERO, -4.0).name = "Engine"
+	var leave := U.node(plane["node"], Vector3(-3, 1.2, 1.1))
+	flight["leave"] = leave
+	world.items.button(leave, Vector3.ZERO, Vector3(0.5, 0.18, 0.06), Color(0.9, 0.5, 0.1), "Выйти", leave_plane)
 	_seat()
+
+func leave_plane() -> void:
+	if flight.is_empty() or flight["flying"]:
+		return
+	var plane: Dictionary = flight["plane"]
+	_end_flight()
+	ride(plane["home"] + Vector3(-5, 0.3, -6))
+
+func _end_flight() -> void:
+	flight["label"].queue_free()
+	flight["leave"].queue_free()
+	var engine = flight["plane"]["node"].get_node_or_null("Engine")
+	if engine:
+		engine.queue_free()
+	world.items.buttons = world.items.buttons.filter(func(b): return is_instance_valid(b["node"]))
+	flight = {}
+	world.player.frozen = false
 
 func _seat() -> void:
-	var seat: Vector3 = flight["plane"]["node"].to_global(Vector3(0, 2.2, 0))
+	var seat: Vector3 = flight["plane"]["node"].to_global(_seat_spot(flight["plane"]))
 	world.player.global_position += seat - world.player.camera.global_position
 
-func _process(delta: float) -> void:
-	if flight.is_empty():
-		return
-	flight["time"] += delta
-	var t: float = flight["time"]
-	var plane: Dictionary = flight["plane"]
+func _plane_pose(plane: Dictionary, phase: float) -> void:
 	var n: Node3D = plane["node"]
-	var k := clampf(t / FLIGHT, 0.0, 1.0)
+	var k := clampf((phase - (CYCLE - FLIGHT)) / FLIGHT, 0.0, 1.0)
 	n.position = plane["home"] + Vector3(-110.0 * k * k, maxf(k - 0.3, 0.0) * 60.0, 0)
 	n.rotation.z = -clampf((k - 0.25) * 1.2, 0.0, 0.18)
-	flight["label"].text = "Летим: %d сек" % ceili(FLIGHT - t)
+
+func _process(_delta: float) -> void:
+	var phase := _phase()
+	for plane in planes:
+		_plane_pose(plane, phase)
+	if flight.is_empty():
+		return
+	var plane: Dictionary = flight["plane"]
+	var flying := phase >= CYCLE - FLIGHT
+	if flying:
+		flight["flying"] = true
+		flight["label"].text = "Летим: %d сек" % ceili(CYCLE - phase)
+	elif flight["flying"]:
+		var to_city: bool = plane["to_city"]
+		_end_flight()
+		ride((CITY + Vector3(0, 0.3, 140)) if to_city else (AIRPORT + Vector3(-8, 0.3, 30)))
+		return
+	else:
+		flight["label"].text = "Взлёт через %d сек" % ceili(CYCLE - FLIGHT - phase)
 	_seat()
-	if t >= FLIGHT:
-		flight["label"].queue_free()
-		n.get_node("Engine").queue_free()
-		n.position = plane["home"]
-		n.rotation.z = 0
-		flight = {}
-		world.player.frozen = false
-		ride((CITY + Vector3(0, 0.3, 15)) if plane["to_city"] else (AIRPORT + Vector3(0, 0.3, 32)))
+
+# ---------- жилой дом: лобби, лифт и три квартиры (по этажу), в каждой комнаты, двери и окна ----------
+var apt_locks: Array = [null, null, null]
+
+func _apartments() -> void:
+	var p := APT
+	world._room(p, Vector3(20, 3.4, 14), Color(0.7, 0.62, 0.55), Color(0.6, 0.58, 0.55), 1.0)
+	U.text(world, "ЖИЛОЙ ДОМ", p + Vector3(0, 3.0, 7.4), 0.8, Color(1, 0.9, 0.6))
+	var panel := U.node(self, p + Vector3(-7.5, 0.95, -6.75))
+	for f in range(3):
+		world.items.button(panel, Vector3(-0.4 + f * 0.4, 0, 0), Vector3(0.34, 0.2, 0.08), Color(0.85, 0.6, 0.1), "Этаж %d" % (f + 1), ride.bind(p + Vector3(-8, 3.75 + f * 3.8 + 0.3, 3)))
+	for f in range(3):
+		var y0 := 3.75 + f * 3.8
+		world.wall(p + Vector3(0, y0 - 0.15, 0), Vector3(20.4, 0.3, 14.4), Color(0.8, 0.78, 0.74))
+		if f == 2:
+			world.wall(p + Vector3(0, y0 + 3.55, 0), Vector3(20.4, 0.3, 14.4), Color(0.55, 0.5, 0.46))
+		# наружные стены с окнами
+		for s in [[Vector3(0, 0, 7), Vector3(20, 0.2, 0.2)], [Vector3(0, 0, -7), Vector3(20, 0.2, 0.2)], [Vector3(10, 0, 0), Vector3(0.2, 0.2, 14)], [Vector3(-10, 0, 0), Vector3(0.2, 0.2, 14)]]:
+			var along_x: bool = s[1].x > 1.0
+			var len: float = 20.0 if along_x else 14.0
+			world.wall(p + s[0] + Vector3(0, y0 + 0.5, 0), Vector3(len, 1.0, 0.2) if along_x else Vector3(0.2, 1.0, len), Color(0.7, 0.62, 0.55))
+			world.wall(p + s[0] + Vector3(0, y0 + 3.0, 0), Vector3(len, 0.8, 0.2) if along_x else Vector3(0.2, 0.8, len), Color(0.7, 0.62, 0.55))
+			var glass_size := Vector3(len, 1.6, 0.05) if along_x else Vector3(0.05, 1.6, len)
+			var pane := U.solid(world, p + s[0] + Vector3(0, y0 + 1.8, 0), glass_size)
+			U.part(pane, "box", Vector3.ZERO, glass_size, Color(0.6, 0.8, 1.0, 0.2))
+		# перегородки: прихожая с лифтом (замок), спальня, ванная, гостиная-кухня
+		var lock := U.solid(world, p + Vector3(-6, y0 + 1.3, 0), Vector3(0.25, 2.6, 1.6))
+		U.part(lock, "box", Vector3.ZERO, Vector3(0.2, 2.6, 1.6), Color(0.6, 0.15, 0.15))
+		U.text(lock, "Квартира %d\nкупи в агентстве" % (f + 1), Vector3(0.2, 0, 0), 0.07, Color.WHITE, 90)
+		apt_locks[f] = lock
+		world.wall(p + Vector3(-6, y0 + 1.7, -3.9), Vector3(0.2, 3.4, 6.2), Color(0.85, 0.82, 0.78))
+		world.wall(p + Vector3(-6, y0 + 1.7, 3.9), Vector3(0.2, 3.4, 6.2), Color(0.85, 0.82, 0.78))
+		world.wall(p + Vector3(-6, y0 + 3.05, 0), Vector3(0.2, 0.7, 1.6), Color(0.85, 0.82, 0.78))
+		for seg in [[-4.35, 3.3], [2.0, 6.6], [8.35, 3.3]]:
+			world.wall(p + Vector3(seg[0] + (seg[1] - 4.0) * 0.0 - 0.0, y0 + 1.7, 1), Vector3(seg[1], 3.4, 0.2), Color(0.85, 0.82, 0.78))
+		world.wall(p + Vector3(2, y0 + 1.7, 4.0), Vector3(0.2, 3.4, 6.0), Color(0.85, 0.82, 0.78))
+		for gx in [-2.0, 6.0]:
+			var leaf := U.solid(world, p + Vector3(gx, y0 + 1.1, 1), Vector3(1.4, 2.2, 0.08))
+			U.part(leaf, "box", Vector3.ZERO, Vector3(1.36, 2.18, 0.06), Color(0.55, 0.38, 0.22))
+			world.doors.append({"center": p + Vector3(gx, y0 + 1, 1), "leaves": [{"node": leaf, "home": leaf.position.x, "side": 1.0}], "open": 0.0})
+		# обстановка
+		world.wall(p + Vector3(-2, y0 + 0.25, 5.4), Vector3(1.8, 0.5, 1.2), Color(0.85, 0.85, 0.9))
+		world.wall(p + Vector3(6, y0 + 0.25, 5.8), Vector3(1.7, 0.5, 0.8), Color(0.9, 0.9, 0.95))
+		world.wall(p + Vector3(9, y0 + 0.45, 3.5), Vector3(0.5, 0.9, 0.5), Color(0.95, 0.95, 1))
+		world.wall(p + Vector3(3, y0 + 0.3, -5.2), Vector3(2.4, 0.6, 1.0), Color(0.2, 0.3, 0.6))
+		world.wall(p + Vector3(3, y0 + 0.2, -3.4), Vector3(1.2, 0.4, 0.8), Color(0.5, 0.35, 0.2))
+		world.wall(p + Vector3(8.5, y0 + 0.45, -4), Vector3(1.0, 0.9, 4.0), Color(0.75, 0.75, 0.78))
+		world.st("box", p + Vector3(3, y0 + 3.3, -2), Vector3(1.2, 0.08, 1.2), Color(1, 0.95, 0.8), true)
+		U.text(world, "Спальня", p + Vector3(-2, y0 + 2.7, 1.2), 0.2)
+		U.text(world, "Ванная", p + Vector3(6, y0 + 2.7, 1.2), 0.2)
+		U.text(world, "Гостиная и кухня", p + Vector3(3, y0 + 2.7, -6.8), 0.2)
+		var up := U.node(self, p + Vector3(-8, y0 + 0.95, -6.75))
+		world.items.button(up, Vector3(-0.3, 0, 0), Vector3(0.5, 0.2, 0.08), Color(0.85, 0.6, 0.1), "Вниз", ride.bind(p + Vector3(-6.5, 0.4, 3)))
+		world.items.button(up, Vector3(0.3, 0, 0), Vector3(0.5, 0.2, 0.08), Color(0.3, 0.6, 0.9), "Этаж %d" % (f + 1 if f < 2 else 1), ride.bind(p + Vector3(-8, 3.75 + (f + 1 if f < 2 else 0) * 3.8 + 0.3, 3)))
+		world.indoor.append(AABB(p + Vector3(-10, y0, -7), Vector3(20, 3.4, 14)))
+
+func unlock_apt(i: int) -> void:
+	if is_instance_valid(apt_locks[i]):
+		apt_locks[i].queue_free()
+
+func unlock_all_apts() -> void:
+	for i in range(3):
+		unlock_apt(i)

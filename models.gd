@@ -1,8 +1,8 @@
 extends RefCounted
 # Модели вещей, мебели и машин. Одни и те же модели видят хозяин и другие игроки.
 const U = preload("res://u.gd")
-const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
-const LOOKS := ["phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
+const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant", "tv", "sink", "toilet", "bath", "fridge"]
+const LOOKS := ["tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
 	"sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
 
 static func build(look: String, parent: Node) -> Node3D:
@@ -88,6 +88,29 @@ static func build(look: String, parent: Node) -> Node3D:
 		U.part(n, "box", Vector3(0, 0.1, 0.05), Vector3(1.04, 0.16, 1.78), Color(0.35, 0.5, 0.85))
 		U.part(n, "box", Vector3(0, 0.22, -0.65), Vector3(0.8, 0.12, 0.38), Color.WHITE)
 		U.part(n, "box", Vector3(0, 0.2, -0.93), Vector3(1.1, 0.65, 0.07), wood.darkened(0.2))
+	elif look == "tv":
+		U.part(n, "box", Vector3(0, 0.1, 0), Vector3(1.1, 0.65, 0.07), Color(0.04, 0.04, 0.05))
+		U.part(n, "box", Vector3(0, 0.1, 0.04), Vector3(1.0, 0.57, 0.01), Color(0.1, 0.35, 0.75), true)
+		U.part(n, "box", Vector3(0, -0.28, 0), Vector3(0.5, 0.04, 0.25), Color(0.15, 0.15, 0.17))
+		U.part(n, "box", Vector3(0, -0.2, 0), Vector3(0.06, 0.16, 0.06), Color(0.15, 0.15, 0.17))
+	elif look == "sink":
+		U.part(n, "box", Vector3(0, -0.2, 0), Vector3(0.7, 0.6, 0.45), Color(0.85, 0.85, 0.88))
+		U.part(n, "box", Vector3(0, 0.12, 0), Vector3(0.72, 0.05, 0.47), Color(0.97, 0.97, 1))
+		U.part(n, "ball", Vector3(0, 0.1, 0.02), Vector3(0.4, 0.1, 0.28), Color(0.7, 0.85, 0.95))
+		U.part(n, "cyl", Vector3(0, 0.25, -0.17), Vector3(0.03, 0.25, 0.03), Color(0.8, 0.8, 0.85))
+		U.part(n, "box", Vector3(0, 0.34, -0.1), Vector3(0.03, 0.03, 0.2), Color(0.8, 0.8, 0.85))
+	elif look == "toilet":
+		U.part(n, "box", Vector3(0, -0.05, 0.05), Vector3(0.38, 0.35, 0.5), Color(0.96, 0.96, 1))
+		U.part(n, "ball", Vector3(0, 0.15, 0.07), Vector3(0.4, 0.1, 0.5), Color(0.98, 0.98, 1))
+		U.part(n, "box", Vector3(0, 0.15, -0.18), Vector3(0.4, 0.5, 0.16), Color(0.95, 0.95, 1))
+	elif look == "bath":
+		U.part(n, "box", Vector3(0, -0.1, 0), Vector3(0.8, 0.5, 1.7), Color(0.95, 0.95, 1))
+		U.part(n, "box", Vector3(0, 0.12, 0), Vector3(0.62, 0.1, 1.52), Color(0.55, 0.78, 0.95))
+		U.part(n, "cyl", Vector3(0, 0.3, -0.75), Vector3(0.03, 0.3, 0.03), Color(0.8, 0.8, 0.85))
+	elif look == "fridge":
+		U.part(n, "box", Vector3(0, 0.1, 0), Vector3(0.7, 1.7, 0.65), Color(0.9, 0.92, 0.95))
+		U.part(n, "box", Vector3(0, 0.2, 0.331), Vector3(0.68, 0.01, 0.01), Color(0.4, 0.4, 0.45))
+		U.part(n, "box", Vector3(0.28, 0.5, 0.35), Vector3(0.03, 0.4, 0.03), Color(0.5, 0.5, 0.55))
 	elif look == "plant":
 		U.part(n, "cyl", Vector3(0, -0.22, 0), Vector3(0.34, 0.32, 0.34), Color(0.7, 0.35, 0.2))
 		for i in range(9):
@@ -95,7 +118,7 @@ static func build(look: String, parent: Node) -> Node3D:
 	return n
 
 static func half(look: String) -> float:
-	var heights := {"phone": 0.2, "sofa": 0.3, "chair": 0.3, "table": 0.31, "lamp": 0.6, "shelf": 0.7, "bed": 0.2, "plant": 0.38}
+	var heights := {"phone": 0.2, "sofa": 0.3, "chair": 0.3, "table": 0.31, "lamp": 0.6, "shelf": 0.7, "bed": 0.2, "plant": 0.38, "tv": 0.38, "sink": 0.5, "toilet": 0.28, "bath": 0.35, "fridge": 0.95}
 	return heights.get(look, 0.1)
 
 # машина: кузов, наклонные стёкла, колёса с дисками, зеркала, фары. Нос смотрит в -Z.
@@ -135,3 +158,47 @@ static func car(parent: Node, color: Color, open := false) -> Dictionary:
 		U.part(n, "ball", Vector3(x, 0.6, -1.84), Vector3(0.36, 0.17, 0.12), Color(1, 0.95, 0.75), true)
 		U.part(n, "box", Vector3(x, 0.62, 1.9), Vector3(0.36, 0.13, 0.03), Color(1, 0.12, 0.08), true)
 	return {"root": n, "wheels": wheels}
+
+# обычная машина, спорткар или внедорожник
+static func car_variant(parent: Node, color: Color, style: int, open := false) -> Dictionary:
+	var model := car(parent, color, open)
+	if style == 1:
+		model["root"].scale = Vector3(1.05, 0.85, 1.1)
+		U.part(model["root"], "box", Vector3(0, 1.12, 1.78), Vector3(1.6, 0.05, 0.3), Color(0.08, 0.08, 0.1))
+		for x in [-0.6, 0.6]:
+			U.part(model["root"], "box", Vector3(x, 0.95, 1.78), Vector3(0.05, 0.3, 0.1), Color(0.08, 0.08, 0.1))
+	elif style == 2:
+		model["root"].scale = Vector3(1.12, 1.18, 1.0)
+		U.part(model["root"], "box", Vector3(0, 1.58, 0.2), Vector3(1.3, 0.04, 1.1), Color(0.1, 0.1, 0.12))
+	return model
+
+# электросамокат: начало координат на земле, нос в -Z; "Pivot" наклоняется для wheelie вокруг задней оси
+static func scooter(parent: Node, color: Color) -> Node3D:
+	var root := U.node(parent)
+	var pivot := U.node(root, Vector3(0, 0, 0.45))
+	pivot.name = "Pivot"
+	var dark := Color(0.08, 0.08, 0.1)
+	U.part(pivot, "box", Vector3(0, 0.17, -0.45), Vector3(0.3, 0.07, 1.1), color)
+	U.part(pivot, "box", Vector3(0, 0.2, -0.45), Vector3(0.26, 0.012, 0.9), Color(0.2, 0.2, 0.22))
+	U.part(pivot, "cyl", Vector3(0, 0.62, -1.0), Vector3(0.05, 0.95, 0.05), Color(0.7, 0.7, 0.75)).rotation.x = 0.12
+	U.part(pivot, "box", Vector3(0, 1.07, -1.04), Vector3(0.6, 0.04, 0.04), dark)
+	for x in [-0.3, 0.3]:
+		U.part(pivot, "cyl", Vector3(x, 1.07, -1.04), Vector3(0.045, 0.14, 0.045), Color(0.9, 0.2, 0.2)).rotation.z = PI / 2
+	U.part(pivot, "box", Vector3(0, 0.95, -1.06), Vector3(0.12, 0.08, 0.03), Color(0.2, 0.9, 0.4), true)
+	for z in [0.0, -1.1]:
+		var wheel := U.part(pivot, "cyl", Vector3(0, 0.14, z), Vector3(0.3, 0.1, 0.3), dark)
+		wheel.rotation.z = PI / 2
+		U.part(pivot, "cyl", Vector3(0, 0.14, z), Vector3(0.15, 0.12, 0.15), Color(0.8, 0.82, 0.88)).rotation.z = PI / 2
+	U.part(pivot, "box", Vector3(0, 0.3, 0.1), Vector3(0.22, 0.04, 0.4), color.darkened(0.2))
+	return root
+
+const CAR_COLORS := {"car_red": Color(0.85, 0.1, 0.1), "car_blue": Color(0.1, 0.3, 0.85), "car_gold": Color(0.95, 0.72, 0.1), "car_black": Color(0.1, 0.1, 0.12)}
+const CAR_STYLES := {"car_red": 0, "car_blue": 0, "car_gold": 1, "car_black": 2}
+
+# купленный транспорт: открытая машина или самокат
+static func owned(kind: String, parent: Node) -> Node3D:
+	if kind.begins_with("scooter"):
+		return scooter(parent, Color(0.95, 0.4, 0.1) if kind == "scooter_1" else Color(0.15, 0.7, 0.9))
+	var n := U.node(parent)
+	car_variant(n, CAR_COLORS.get(kind, Color.GRAY), CAR_STYLES.get(kind, 0), true)
+	return n

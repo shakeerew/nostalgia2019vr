@@ -281,9 +281,9 @@ func _show_car(other: Dictionary, entry: Array) -> void:
 		return
 	var kind: String = entry[0]
 	if not other["cars"].has(kind):
-		var car := U.node(self)
-		Models.car(car, Color(0.85, 0.1, 0.1) if kind == "car_red" else Color(0.1, 0.3, 0.85), true)
-		other["cars"][kind] = car
+		if kind.length() > 16:
+			return
+		other["cars"][kind] = Models.owned(kind, self)
 	var node: Node3D = other["cars"][kind]
 	node.position = Vector3(values[0], values[1], values[2])
 	node.rotation.y = values[3]
