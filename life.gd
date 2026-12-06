@@ -74,7 +74,7 @@ func _dog(pos: Vector3, color: Color, i: int) -> void:
 	var tail := U.node(d, Vector3(0, 0.43, 0.28))
 	U.capsule(tail, Vector3(0, 0.1, 0.04), 0.028, 0.24, color).rotation.x = 0.4
 	for mi in d.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 50.0
+		mi.visibility_range_end = 150.0
 	dogs.append({"node": d, "home": pos, "legs": legs, "tail": tail, "phase": i * 1.9, "bark": 0.0})
 
 func _process(delta: float) -> void:

@@ -267,6 +267,7 @@ func _city() -> void:
 	_mall(Vector3(100, 0, 10))
 	_parking()
 	_forest()
+	_props(77, Rect2(-215, -215, 430, 430), 700)
 	_mcdonalds(Vector3(-18, 0, -25))
 	_ikea(Vector3(18, 0, -29))
 	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
@@ -344,13 +345,55 @@ func _parking() -> void:
 	st("cyl", Vector3(59.5, 0.8, -31.9), Vector3(0.12, 1.6, 0.12), Color(0.3, 0.3, 0.33))
 	st("cyl", Vector3(68.5, 0.8, -31.9), Vector3(0.12, 1.6, 0.12), Color(0.3, 0.3, 0.33))
 
+func bush(p: Vector3, k := 1.0) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(p.x) * 97.0 + absf(p.z) * 53.0)
+	var green := Color(0.1 + rng.randf() * 0.08, 0.3 + rng.randf() * 0.15, 0.15)
+	for i in range(rng.randi_range(2, 4)):
+		var q := p + Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)) * k
+		var r := rng.randf_range(0.4, 0.75) * k
+		st("ball", q + Vector3(0, r * 0.5, 0), Vector3(r, r * 0.8, r), green)
+		st("ball", q + Vector3(0, r * 0.85, 0), Vector3(r * 0.8, r * 0.3, r * 0.8), Color(0.96, 0.97, 1.0))
+	U.solid(self, p + Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.9) * k)
+
+func bench(p: Vector3, yaw: float) -> void:
+	var f := Vector3(cos(yaw), 0, -sin(yaw))
+	var b := Vector3(sin(yaw), 0, cos(yaw))
+	for i in range(-1, 2):
+		st("box", p + f * i * 0.5 + Vector3(0, 0.45, 0), Vector3(0.45 if abs(f.x) > 0.5 else 0.6, 0.06, 0.6 if abs(f.x) > 0.5 else 0.45), Color(0.55, 0.35, 0.18))
+	st("box", p + b * -0.25 + Vector3(0, 0.8, 0), Vector3(1.6, 0.4, 0.06) if abs(f.x) > 0.5 else Vector3(0.06, 0.4, 1.6), Color(0.55, 0.35, 0.18))
+	for s in [-0.7, 0.7]:
+		st("box", p + f * s + Vector3(0, 0.22, 0), Vector3(0.08, 0.44, 0.45), Color(0.15, 0.15, 0.18))
+	st("box", p + Vector3(0, 0.52, 0), Vector3(1.6, 0.05, 0.5) if abs(f.x) > 0.5 else Vector3(0.5, 0.05, 1.6), Color(0.96, 0.97, 1.0))
+	U.solid(self, p + Vector3(0, 0.4, 0), Vector3(1.7, 0.8, 0.6) if abs(f.x) > 0.5 else Vector3(0.6, 0.8, 1.7))
+
+func _props(rng_seed: int, area: Rect2, count: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed
+	for i in range(count):
+		var q := Vector3(rng.randf_range(area.position.x, area.end.x), 0, rng.randf_range(area.position.y, area.end.y))
+		if not is_free(q, 3.0):
+			continue
+		match rng.randi() % 5:
+			0, 1:
+				bush(q, rng.randf_range(0.8, 1.6))
+			2:
+				bench(q, float(rng.randi() % 2) * PI / 2)
+			3:  # урна
+				st("cyl", q + Vector3(0, 0.4, 0), Vector3(0.4, 0.8, 0.4), Color(0.2, 0.3, 0.25), true)
+				st("cyl", q + Vector3(0, 0.82, 0), Vector3(0.44, 0.06, 0.44), Color(0.96, 0.97, 1.0))
+			_:  # камень в снегу
+				var r := rng.randf_range(0.5, 1.4)
+				st("ball", q + Vector3(0, r * 0.3, 0), Vector3(r, r * 0.65, r * 0.85), Color(0.45, 0.46, 0.5), true)
+				st("ball", q + Vector3(0, r * 0.55, 0), Vector3(r * 0.8, r * 0.25, r * 0.65), Color(0.97, 0.98, 1.0))
+
 func _forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2019
 	var placed := 0
-	for i in range(400):
+	for i in range(900):
 		var p := Vector3(rng.randf_range(-215, 215), 0, rng.randf_range(-215, 215))
-		if is_free(p, 5.0) and placed < 130:
+		if is_free(p, 5.0) and placed < 260:
 			tree(p, 1.0)
 			placed += 1
 
@@ -398,6 +441,7 @@ func tree(p: Vector3, k: float) -> void:
 	var snow := Color(0.97, 0.98, 1.0)
 	var trunk_h := rng.randf_range(0.5, 1.3) * s
 	st("cyl", p + Vector3(0, trunk_h / 2, 0), Vector3(0.22, trunk_h, 0.22) * s, bark, true)
+	U.solid(self, p + Vector3(0, 1.0 * s, 0), Vector3(0.9, 2.0, 0.9) * s)
 	if kind == 2:
 		# лиственное без листьев: ветки лесенкой в разные стороны
 		st("cyl", p + Vector3(0, trunk_h + 0.6 * s, 0), Vector3(0.16, 1.2, 0.16) * s, bark)
@@ -513,6 +557,7 @@ func _showroom(p: Vector3) -> void:
 		st("cyl", at + Vector3(0, 0.15, 0), Vector3(4.2, 0.03, 4.2), Color(0.15, 0.17, 0.25), false, true)
 		var car := U.node(self, at + Vector3(0, 0.14, 0))
 		Models.owned(e[0], car)
+		U.solid(self, at + Vector3(0, 0.9, 0), Vector3(1.9, 1.5, 4.0))
 		U.text(car, e[2], Vector3(0, 2.0, 0), 0.2).billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	U.text(self, "ВЫСТАВОЧНЫЙ ЗАЛ", p + Vector3(0, 4.2, 7.7), 0.6, Color.WHITE, 180)
 
@@ -665,7 +710,7 @@ func _update_npcs(delta: float) -> void:
 		var to_me := me - root.position
 		to_me.y = 0
 		var near := to_me.length() < 3.5 and wave_time > 0.0
-		root.visible = to_me.length() < 55.0
+		root.visible = to_me.length() < 150.0
 		if near:
 			dir = to_me.normalized()
 		root.rotation.y = lerp_angle(root.rotation.y, atan2(-dir.x, -dir.z), minf(delta * 6, 1))
@@ -777,7 +822,7 @@ func _process(delta: float) -> void:
 	_detect_wave(delta)
 	for g in sellers:
 		var distance: float = player.camera.global_position.distance_to(g["root"].position)
-		g["root"].visible = distance < 40.0
+		g["root"].visible = distance < 100.0
 		var close := distance < 5.0 and wave_time > 0.0
 		g["arms"][1].rotation.z = 2.4 + sin(clock * 8) * 0.35 if close else 0.0
 	_day(delta)

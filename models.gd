@@ -143,6 +143,16 @@ static func car(parent: Node, color: Color, open := false) -> Dictionary:
 			U.part(n, "box", Vector3(x, 1.01, 0.25), Vector3(0.05, 0.46, 0.08), color)
 	else:
 		U.part(n, "box", Vector3(0, 0.95, -0.7), Vector3(1.4, 0.34, 0.03), glass).rotation.x = 0.3
+	for x in [-0.74, 0.74]:
+		U.part(n, "box", Vector3(x, 0.62, 0.15), Vector3(0.02, 0.3, 0.015), dark)
+		U.part(n, "box", Vector3(x, 0.62, -0.6), Vector3(0.02, 0.3, 0.015), dark)
+		U.part(n, "box", Vector3(x * 1.03, 0.78, -0.35), Vector3(0.07, 0.05, 0.12), color.darkened(0.2))
+	if open:
+		for z in [-0.1, 0.2]:
+			U.part(n, "box", Vector3(0, 0.75, z), Vector3(0.9, 0.12, 0.36), Color(0.2, 0.2, 0.24))
+		U.part(n, "box", Vector3(0, 0.93, 0.35), Vector3(0.9, 0.4, 0.1), Color(0.2, 0.2, 0.24))
+		U.part(n, "cyl", Vector3(-0.3, 0.98, -0.5), Vector3(0.34, 0.025, 0.34), dark).rotation.x = 0.9
+	U.part(n, "box", Vector3(0, 0.62, 1.9), Vector3(0.5, 0.1, 0.03), Color(0.9, 0.9, 0.92))
 	var wheels := []
 	for x in [-0.86, 0.86]:
 		U.part(n, "box", Vector3(x * 1.08, 0.88, -0.6), Vector3(0.18, 0.12, 0.1), color)

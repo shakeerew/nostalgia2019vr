@@ -38,7 +38,7 @@ func _ready() -> void:
 	camera = XRCamera3D.new()
 	camera.position.y = 1.2
 	camera.cull_mask = 0xFFFFF & ~2
-	camera.far = 300.0
+	camera.far = 900.0
 	origin.add_child(camera)
 	var fur := Color(0.17, 0.14, 0.13)
 	for i in range(2):

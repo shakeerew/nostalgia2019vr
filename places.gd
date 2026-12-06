@@ -85,6 +85,47 @@ func _mall_tower() -> void:
 	world.trampolines.append(AABB(top + Vector3(-2.2, -1, -4.2), Vector3(4.4, 2.2, 4.4)))
 	U.text(world, "БАТУТНЫЙ ЦЕНТР", top + Vector3(0, 6.5, 14.6), 1.4, Color(1, 0.6, 0.15), 180)
 	_underground(p)
+	_trampoline_extras(top)
+
+# разнообразие батутного центра: платформы, поролоновая яма, стенки, кольца, препятствия
+func _trampoline_extras(top: Vector3) -> void:
+	var pads := [Color(0.95, 0.3, 0.35), Color(0.2, 0.75, 0.4), Color(0.95, 0.8, 0.15), Color(0.6, 0.35, 0.9)]
+	# ступенчатые платформы для прыжков
+	for i in range(5):
+		var c: Color = pads[i % 4]
+		world.wall(top + Vector3(-18 + i * 1.8, 0.3 + i * 0.3, -10.5), Vector3(1.8, 0.6 + i * 0.6, 3.0), c)
+	# большая батутная «стена» с мягкими матами
+	for k in range(6):
+		world.wall(top + Vector3(-21.5, 1.6, -12 + k * 2.2), Vector3(0.6, 3.2, 2.1), pads[k % 4])
+	# поролоновая яма из цветных кубов
+	world.st("box", top + Vector3(14, -0.25, -9), Vector3(8, 0.5, 6), Color(0.2, 0.25, 0.4))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in range(70):
+		var q := top + Vector3(14 + rng.randf_range(-3.6, 3.6), 0.12 + rng.randf() * 0.1, -9 + rng.randf_range(-2.6, 2.6))
+		world.st("box", q, Vector3.ONE * rng.randf_range(0.4, 0.7), pads[rng.randi() % 4])
+	world.trampolines.append(AABB(top + Vector3(10, -0.6, -12), Vector3(8, 1.6, 6)))
+	# малые круглые батуты и длинная дорожка
+	for k in range(4):
+		var q := top + Vector3(-17 + k * 2.6, 0, 11.5)
+		world.st("cyl", q + Vector3(0, 0.06, 0), Vector3(2.2, 0.1, 2.2), pads[k])
+		world.st("cyl", q + Vector3(0, 0.12, 0), Vector3(1.7, 0.03, 1.7), Color(0.08, 0.08, 0.1))
+		world.trampolines.append(AABB(q + Vector3(-1.0, -1, -1.0), Vector3(2.0, 2.2, 2.0)))
+	world.st("box", top + Vector3(9.5, 0.06, 8), Vector3(5, 0.1, 12), Color(0.1, 0.3, 0.9))
+	world.st("box", top + Vector3(9.5, 0.12, 8), Vector3(4.5, 0.03, 11.5), Color(0.08, 0.08, 0.1))
+	world.trampolines.append(AABB(top + Vector3(7.2, -1, 2.2), Vector3(4.6, 2.2, 11.6)))
+	# баскетбольные кольца над батутами
+	for x in [-14.0, 14.0]:
+		world.st("cyl", top + Vector3(x, 1.5, 14.3), Vector3(0.12, 3.0, 0.12), Color(0.8, 0.8, 0.85), true)
+		world.st("box", top + Vector3(x, 3.1, 14.2), Vector3(1.4, 0.9, 0.08), Color.WHITE)
+		world.st("cyl", top + Vector3(x, 2.85, 13.7), Vector3(0.5, 0.04, 0.5), Color(1, 0.4, 0.1))
+	# цветные прожекторы и разметка
+	for k in range(6):
+		world.add_lamp("", top + Vector3(-18 + k * 7.2, 8.7, 0), Vector3(1.2, 0.05, 1.2), 12.0, 0.6)
+	for x in [-18.0, -4.0, 6.0]:
+		world.st("box", top + Vector3(x, 0.02, 2), Vector3(0.15, 0.01, 22), pads[int(x + 18) % 4])
+	U.text(world, "Зона прыжков", top + Vector3(0, 4, -14.6), 0.5, Color(1, 0.9, 0.4), 0)
+	U.text(world, "Поролоновая яма →", top + Vector3(14, 2.5, -12), 0.3, Color.WHITE, 0)
 
 func indoorize(pos: Vector3, size: Vector3) -> void:
 	world.indoor.append(AABB(pos, size))
@@ -126,6 +167,7 @@ func _underground(p: Vector3) -> void:
 				var car := U.node(self, at)
 				car.rotation.y = 0.0 if r == 0 else PI
 				Models.car_variant(car, colors[(i + r) % 5], (i + r) % 3)
+				U.solid(world, at + Vector3(0, 0.8, 0), Vector3(1.9, 1.5, 4.0))
 	for x in [-10.0, 0.0, 10.0]:
 		for z in [-7.0, 7.0]:
 			world.st("box", p + Vector3(x, y + 2.8, z), Vector3(0.9, 5.6, 0.9), Color(0.55, 0.55, 0.6))
@@ -318,7 +360,7 @@ func _airport() -> void:
 	# рукав к самолёту: от задней двери терминала до борта
 	var z0 := t.z + 8.0
 	var z1 := p.z + 40.0 - 1.4
-	var tube := Vector3(p.x - 2.0, 0, (z0 + z1) / 2)
+	var tube := Vector3(p.x, 0, (z0 + z1) / 2)
 	var length := z1 - z0
 	world.st("box", tube + Vector3(0, 0.04, 0), Vector3(2.8, 0.08, length), Color(0.35, 0.37, 0.42))
 	for s in [-1.0, 1.0]:
@@ -327,6 +369,9 @@ func _airport() -> void:
 		U.part(wallb, "box", Vector3(0, 0.5, 0), Vector3(0.08, 1.0, length), Color(0.6, 0.8, 1.0, 0.3))
 	world.wall(tube + Vector3(0, 2.85, 0), Vector3(3.0, 0.2, length), Color(0.85, 0.87, 0.92))
 	world.indoor.append(AABB(tube - Vector3(1.5, 0, length / 2), Vector3(3, 3, length)))
+	world.st("box", tube + Vector3(0, 1.4, length / 2 + 0.05), Vector3(3.2, 3.0, 0.2), Color(0.1, 0.1, 0.12))
+	for k in range(5):
+		world.add_lamp("", tube + Vector3(0, 2.7, -length / 2 + 3 + k * (length - 6) / 4), Vector3(0.5, 0.04, 1.2), 7.0, 0.5)
 	U.text(world, "Посадка на рейс →", t + Vector3(-2, 3.0, 7.7), 0.3, Color(0.1, 0.25, 0.6))
 	world.st("box", p + Vector3(-5, 0.02, 40), Vector3(110, 0.03, 14), Color(0.25, 0.26, 0.3), false, false, "asphalt")
 	for i in range(16):
@@ -382,8 +427,20 @@ func _moscow() -> void:
 	world.items._stand_at("msk_cafe", [["Бургер", 100, "burger"], ["Пицца", 180, "pizza"], ["Сок", 50, "juice"], ["Мороженое", 60, "icecream"]])
 	for x in [-5.0, 5.0]:
 		world._table(cafe + Vector3(x, 0, 0.5))
-	for k in range(7):
-		world.tree(c + Vector3(-80 + k * 27.0, 0, 28.0), 1.8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 700
+	for k in range(160):
+		var q := c + Vector3(rng.randf_range(-170, 170), 0, rng.randf_range(-170, 170))
+		if absf(absf(q.z - c.z) - 75) < 7 or absf(absf(q.x - c.x) - 100) < 7 or (absf(q.z - c.z + 35) < 9 and absf(q.x - c.x) < 90):
+			continue
+		if absf(q.z - c.z) > 112 and absf(q.z - c.z) < 140 and rng.randf() < 0.7:
+			continue
+		if k % 3 == 0:
+			world.bush(q, rng.randf_range(0.8, 1.5))
+		else:
+			world.tree(q, 1.0)
+	for k in range(10):
+		world.bench(c + Vector3(-80 + k * 18.0, 0, 15.0), 0.0)
 	world.extra_routes.append_array([[c.x - 90, c.x - 10, 20.0, 24.0], [c.x + 10, c.x + 90, -60.0, -56.0], [c.x - 90, c.x + 90, 55.0, 57.0]])
 	_plane(c + Vector3(0, 0, 160), false)
 	world.st("box", c + Vector3(-5, 0.02, 160), Vector3(110, 0.03, 14), Color(0.25, 0.26, 0.3), false, false, "asphalt")
