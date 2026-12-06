@@ -596,7 +596,7 @@ func _new_phone(kind: String, pos: Vector3) -> void:
 	track_phone = (track_phone + 1) % phones.size()
 	var phone = phones[track_phone]
 	phone.set_color(colors[kind])
-	for item in grabs + backpack:
+	for item in grabs:
 		if item["node"] == phone.body and item["hand"] == null:
 			if backpack.has(item):
 				backpack.erase(item)
@@ -760,7 +760,7 @@ func _save() -> void:
 	var things := []
 	var gifts := []
 	var phone_places := []
-	for item in grabs + backpack:
+	for item in grabs:
 		var bag := backpack.has(item)
 		if item["kind"] == "gift":
 			gifts.append(item["content"])

@@ -123,17 +123,20 @@ func logic() -> void:
 	# сохранение и загрузка
 	items.money = 4321
 	items.add_item("juice", Vector3(1, 1, 1))
-	var owned: int = (items.grabs + items.backpack).filter(func(g): return g["owned"]).size()
+	var owned: int = items.grabs.filter(func(g): return g["owned"]).size()
 	items._save()
 	var second = load("res://main.tscn").instantiate()
 	root.add_child(second)
 	await wait(5)
-	var restored: int = (second.items.grabs + second.items.backpack).filter(func(g): return g["owned"] and g["node"].position.x < 500).size()
+	var restored: int = second.items.grabs.filter(func(g): return g["owned"] and g["node"].position.x < 500).size()
 	print("save ok money ", second.items.money, " things ", owned, " ", restored)
 	assert(second.items.money == 4321)
-	assert(restored >= owned)
+	assert(restored == owned)
 	second.queue_free()
 	await wait(5)
+	main.player.global_position = Vector3(0, 0.3, -8)
+	main.player.reset_motion()
+	await create_timer(1.5).timeout
 	var h: Dictionary = main.player.hands[0]
 	h["grip"].position = Vector3(-0.25, 0.55, -0.1)  # рука опущена, голова на 1.2
 	var real_drop: float = main.player.camera.position.y - h["grip"].position.y
