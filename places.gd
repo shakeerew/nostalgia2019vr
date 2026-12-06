@@ -2,9 +2,12 @@ extends Node3D
 # Батутный центр, аэропорт с самолётами и Москва-Сити.
 const U = preload("res://u.gd")
 const FX = preload("res://fx.gd")
+const Models = preload("res://models.gd")
 const FLIGHT := 10.0
 const CYCLE := 60.0  # рейсы по общему времени: вылет в конце каждой минуты
-const PARK := Vector3(150, 0, 8)
+const MALL := Vector3(100, 0, 10)
+const PARK := Vector3(100, 20, 10)  # батуты теперь на верхнем этаже ТЦ
+const FLOOR_H := 5.0
 const AIRPORT := Vector3(-170, 0, 12)
 const CITY := Vector3(700, 0, 0)
 const APT := Vector3(-100, 0, 62)
@@ -16,21 +19,251 @@ var lifts: Array = []
 var phase_offset := 0.0
 
 func build() -> void:
-	_trampolines()
+	_mall_tower()
 	_airport()
 	_moscow()
 	_apartments()
 
-func _trampolines() -> void:
-	var p := PARK
-	world._room(p, Vector3(24, 9, 20), Color(0.95, 0.5, 0.1), Color(0.3, 0.32, 0.4), -1.0)
-	U.text(world, "БАТУТНЫЙ ЦЕНТР", p + Vector3(0, 6.5, -10.3), 1.2, Color.WHITE, 180)
-	for x in [-7.0, 0.0, 7.0]:
-		for z in [-2.0, 5.0]:
-			var q: Vector3 = p + Vector3(x, 0, z)
+var escalators: Array = []
+var fishes: Array = []
+
+# ---------- ТЦ: 5 этажей, лифт, эскалаторы, океанариум, батуты и подземная парковка ----------
+func _mall_tower() -> void:
+	var p := MALL
+	var steel := Color(0.2, 0.2, 0.24)
+	var shell := Color(0.82, 0.8, 0.76)
+	var names := ["", "Этаж 2: кафе и отдых", "Этаж 3: ОКЕАНАРИУМ", "Этаж 4: игровая зона", "Этаж 5: БАТУТНЫЙ ЦЕНТР"]
+	for f in range(1, 5):
+		var y0 := f * FLOOR_H
+		var h := 9.0 if f == 4 else FLOOR_H
+		# плита с проёмом под эскалаторы (x 14.6..21.4, z -13..0.5)
+		world.wall(p + Vector3(-3.7, y0 - 0.15, 0), Vector3(36.6, 0.3, 30), Color(0.75, 0.72, 0.68), "tile")
+		world.wall(p + Vector3(21.7, y0 - 0.15, 0), Vector3(0.6, 0.3, 30), Color(0.75, 0.72, 0.68), "tile")
+		world.wall(p + Vector3(18, y0 - 0.15, -14), Vector3(7.2, 0.3, 2), Color(0.75, 0.72, 0.68), "tile")
+		world.wall(p + Vector3(18, y0 - 0.15, 7.75), Vector3(7.2, 0.3, 14.5), Color(0.75, 0.72, 0.68), "tile")
+		for side in [[Vector3(-22, 0, 0), Vector3(0.3, h, 30)], [Vector3(22, 0, 0), Vector3(0.3, h, 30)], [Vector3(0, 0, 15), Vector3(44, h, 0.3)], [Vector3(0, 0, -15), Vector3(44, h, 0.3)]]:
+			var along_x: bool = side[1].x > 1.0
+			var length: float = side[1].x if along_x else side[1].z
+			var wy := y0 + 1.0
+			world.wall(p + side[0] + Vector3(0, y0 + 0.45, 0), Vector3(length, 0.9, 0.3) if along_x else Vector3(0.3, 0.9, length), shell)
+			world.wall(p + side[0] + Vector3(0, y0 + h - 0.5, 0), Vector3(length, 1.0, 0.3) if along_x else Vector3(0.3, 1.0, length), shell)
+			var gs := Vector3(length, h - 1.9, 0.08) if along_x else Vector3(0.08, h - 1.9, length)
+			var pane := U.solid(world, p + side[0] + Vector3(0, y0 + 0.9 + (h - 1.9) / 2, 0), gs)
+			U.part(pane, "box", Vector3.ZERO, gs, Color(0.6, 0.82, 1.0, 0.22))
+		for x in [-14.0, -2.0, 10.0]:
+			for z in [-5.0, 7.0]:
+				world.add_lamp("", p + Vector3(x, y0 + h - 0.12, z), Vector3(1.6, 0.05, 1.6), 11.0, 0.7)
+		U.text(world, names[f], p + Vector3(0, y0 + h - 1.6, 14.7), 0.6, Color(0.2, 0.25, 0.4), 180)
+		indoorize(p + Vector3(-22, y0, -15), Vector3(44, h, 30))
+	world.wall(p + Vector3(0, 29.2, 0), Vector3(44.6, 0.4, 30.6), Color(0.5, 0.48, 0.46))
+	U.text(world, "ТЦ 2019", p + Vector3(0, 31, -15.5), 3.0, Color(1, 0.45, 0.1), 180)
+	# эскалаторы: вверх (x=16.3) и вниз (x=19.3)
+	for f in range(4):
+		var y0 := f * FLOOR_H
+		_escalator(p + Vector3(16.3, y0, -12.8), p + Vector3(16.3, y0 + FLOOR_H, 0.0), 1.0)
+		_escalator(p + Vector3(19.3, y0, -12.8), p + Vector3(19.3, y0 + FLOOR_H, 0.0), -1.0)
+	# лифт: панель на каждом этаже и под землёй
+	for f in range(-1, 5):
+		var y0 := f * FLOOR_H if f >= 0 else -12.0
+		var panel := U.node(self, p + Vector3(-21.7, y0 + 1.2, -12))
+		panel.rotation.y = PI / 2
+		for k in range(-1, 5):
+			var label := "Парковка" if k < 0 else ("Этаж %d" % (k + 1))
+			var dest := p + Vector3(-19, (k * FLOOR_H if k >= 0 else -12.0) + 0.4, -10)
+			world.items.button(panel, Vector3(0, (3 - k) * 0.2, 0), Vector3(0.5, 0.17, 0.06), Color(0.85, 0.6, 0.1) if k != f else Color(0.3, 0.6, 0.35), label, ride.bind(dest))
+	_aquarium(p + Vector3(0, 2 * FLOOR_H, 0))
+	_play_floor(p + Vector3(0, 3 * FLOOR_H, 0))
+	_food_floor(p + Vector3(0, FLOOR_H, 0))
+	# батуты
+	var top := p + Vector3(0, 4 * FLOOR_H, 0)
+	for x in [-14.0, -7.0, 0.0, 7.0]:
+		for z in [-2.0, 6.0]:
+			var q: Vector3 = top + Vector3(x, 0, z)
 			world.st("cyl", q + Vector3(0, 0.06, 0), Vector3(5, 0.1, 5), Color(0.1, 0.3, 0.9))
 			world.st("cyl", q + Vector3(0, 0.12, 0), Vector3(4, 0.03, 4), Color(0.08, 0.08, 0.1))
 			world.trampolines.append(AABB(q + Vector3(-2.2, -1, -2.2), Vector3(4.4, 2.2, 4.4)))
+	world.trampolines.append(AABB(top + Vector3(-2.2, -1, -4.2), Vector3(4.4, 2.2, 4.4)))
+	U.text(world, "БАТУТНЫЙ ЦЕНТР", top + Vector3(0, 6.5, 14.6), 1.4, Color(1, 0.6, 0.15), 180)
+	_underground(p)
+
+func indoorize(pos: Vector3, size: Vector3) -> void:
+	world.indoor.append(AABB(pos, size))
+
+func _escalator(a: Vector3, b: Vector3, dir: float) -> void:
+	var length := a.distance_to(b)
+	var angle := atan2(b.y - a.y, b.z - a.z)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2.2, 0.3, length)
+	cs.shape = shape
+	body.add_child(cs)
+	body.position = (a + b) / 2 - Vector3(0, 0.15, 0)
+	body.rotation.x = -angle
+	add_child(body)
+	U.part(body, "box", Vector3.ZERO, shape.size, Color(0.3, 0.3, 0.34))
+	for k in range(int(length / 0.45)):
+		U.part(body, "box", Vector3(0, 0.16, -length / 2 + 0.3 + k * 0.45), Vector3(2.0, 0.02, 0.06), Color(0.8, 0.8, 0.85))
+	for s in [-1.1, 1.1]:
+		U.part(body, "box", Vector3(s, 0.55, 0), Vector3(0.08, 0.8, length), Color(0.55, 0.78, 0.95, 0.5))
+		U.part(body, "box", Vector3(s, 0.97, 0), Vector3(0.12, 0.06, length), Color(0.1, 0.1, 0.12))
+	escalators.append({"a": a, "b": b, "dir": dir})
+
+func _underground(p: Vector3) -> void:
+	var y := -12.0
+	U.solid(world, p + Vector3(0, y - 0.25, 0), Vector3(44, 0.5, 30))
+	U.solid(world, p + Vector3(0, y + 5.6, 0), Vector3(44, 0.4, 30))
+	world.st("box", p + Vector3(0, y + 0.01, 0), Vector3(44, 0.02, 30), Color(0.22, 0.23, 0.27), false, false, "asphalt")
+	for s in [[Vector3(-22, 0, 0), Vector3(0.3, 5.6, 30)], [Vector3(22, 0, 0), Vector3(0.3, 5.6, 30)], [Vector3(0, 0, 15), Vector3(44, 5.6, 0.3)], [Vector3(0, 0, -15), Vector3(44, 5.6, 0.3)]]:
+		U.solid(world, p + s[0] + Vector3(0, y + 2.8, 0), s[1])
+		world.st("box", p + s[0] + Vector3(0, y + 2.8, 0), s[1] + Vector3(0.02, 0.0, 0.02), Color(0.45, 0.45, 0.5), false, false, "plaster")
+	var colors := [Color(0.85, 0.1, 0.1), Color(0.1, 0.3, 0.85), Color(0.95, 0.72, 0.1), Color(0.9, 0.9, 0.92), Color(0.1, 0.1, 0.12)]
+	for r in range(2):
+		for i in range(8):
+			var at := p + Vector3(-17 + i * 5.0, y, -7 + r * 14.0)
+			world.st("box", at + Vector3(2.5, 0.02, 0), Vector3(0.12, 0.01, 5), Color.WHITE)
+			if (i * 3 + r * 5) % 4 != 0:
+				var car := U.node(self, at)
+				car.rotation.y = 0.0 if r == 0 else PI
+				Models.car_variant(car, colors[(i + r) % 5], (i + r) % 3)
+	for x in [-10.0, 0.0, 10.0]:
+		for z in [-7.0, 7.0]:
+			world.st("box", p + Vector3(x, y + 2.8, z), Vector3(0.9, 5.6, 0.9), Color(0.55, 0.55, 0.6))
+	for x in [-15.0, -5.0, 5.0, 15.0]:
+		for z in [-8.0, 0.0, 8.0]:
+			world.add_lamp("", p + Vector3(x, y + 5.3, z), Vector3(1.4, 0.05, 0.4), 9.0, 0.6)
+	U.text(world, "ПОДЗЕМНАЯ ПАРКОВКА", p + Vector3(0, y + 4.3, 14.7), 0.5, Color(1, 0.9, 0.3), 180)
+	world.indoor.append(AABB(p + Vector3(-22, y, -15), Vector3(44, 6, 30)))
+
+func _food_floor(p: Vector3) -> void:
+	for x in [-16.0, -8.0, 0.0, 8.0]:
+		for z in [4.0, 9.0]:
+			world._table(p + Vector3(x, 0, z))
+	for x in [-15.0, -5.0, 5.0]:
+		world.wall(p + Vector3(x, 0.55, -9), Vector3(4, 1.1, 1.2), Color(0.85, 0.5, 0.2), "wood")
+		U.text(world, ["Пекарня", "Суши", "Кофе"][int((x + 15) / 10)], p + Vector3(x, 2.5, -9.7), 0.45, Color.WHITE, 180)
+	world.tree(p + Vector3(-19, 0, 12), 1.4)
+
+func _play_floor(p: Vector3) -> void:
+	for x in [-16.0, -8.0, 0.0, 8.0]:
+		world.wall(p + Vector3(x, 0.9, 11.5), Vector3(2.0, 1.8, 1.0), Color(0.15 + x * 0.01 + 0.15, 0.2, 0.55))
+		world.st("box", p + Vector3(x, 1.4, 10.98), Vector3(1.6, 0.9, 0.03), Color(0.3, 0.9, 0.6), false, true)
+	world.wall(p + Vector3(-8, 0.35, 0), Vector3(14, 0.7, 0.9), Color(0.25, 0.22, 0.3))
+	for x in [-14.0, -8.0, -2.0]:
+		world.wall(p + Vector3(x, 0.5, -4), Vector3(0.9, 1.0, 0.9), Color(0.7, 0.2, 0.3))
+	U.text(world, "ИГРОВАЯ ЗОНА 2019", p + Vector3(-8, 3.2, -7), 0.6, Color(0.4, 1, 0.7))
+
+# ---------- океанариум ----------
+func _aquarium(p: Vector3) -> void:
+	var water := Color(0.1, 0.45, 0.78, 0.38)
+	_tank(p + Vector3(0, 0, 12.2), Vector3(34, 3.8, 5.6), 12, 0)
+	_tank(p + Vector3(-19.8, 0, -1.5), Vector3(4.4, 3.8, 20), 7, 1)
+	_tank(p + Vector3(19.8, 0, 8.0), Vector3(4.4, 3.8, 11.5), 6, 2)
+	# круглый центральный аквариум с медузами
+	var c := p + Vector3(-4, 0, -2)
+	var glass := U.solid(world, c + Vector3(0, 1.9, 0), Vector3(4.6, 3.8, 4.6))
+	U.part(glass, "cyl", Vector3.ZERO, Vector3(4.6, 3.8, 4.6), Color(0.15, 0.5, 0.85, 0.3))
+	world.add_lamp("", c + Vector3(0, 4.1, 0), Vector3(0.6, 0.05, 0.6), 6.0, 0.7)
+	for i in range(6):
+		_fish(c + Vector3(0, 1.9, 0), 4, 1.4, Vector3(1.3, 1.4, 1.3), i)
+	U.text(world, "Океанариум 2019", p + Vector3(0, 4.2, -14.6), 0.6, Color(0.7, 0.95, 1), 0)
+	world.add_lamp("", p + Vector3(0, 4.7, 0), Vector3(1, 0.05, 1), 14.0, 0.6)
+
+func _tank(c: Vector3, size: Vector3, count: int, theme: int) -> void:
+	var water_c := Color(0.08, 0.42, 0.75, 0.33)
+	var glass := U.solid(world, c + Vector3(0, size.y / 2 + 0.2, 0), size)
+	U.part(glass, "box", Vector3.ZERO, size, water_c)
+	world.wall(c + Vector3(0, 0.1, 0), size + Vector3(0.2, 0.2, 0.2) - Vector3(0, size.y, 0), Color(0.85, 0.78, 0.55), "snow")
+	world.add_lamp("", c + Vector3(0, size.y + 0.4, 0), Vector3(size.x * 0.5, 0.05, size.z * 0.5), 9.0, 0.9)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(c.x * 7 + c.z * 3) + theme
+	var cols := [Color(0.95, 0.3, 0.4), Color(0.95, 0.55, 0.15), Color(0.6, 0.3, 0.8), Color(0.2, 0.8, 0.5)]
+	for i in range(int(size.x * size.z / 7.0)):
+		var q := c + Vector3(rng.randf_range(-size.x / 2 + 0.4, size.x / 2 - 0.4), 0.25, rng.randf_range(-size.z / 2 + 0.4, size.z / 2 - 0.4))
+		var col: Color = cols[rng.randi() % 4]
+		match rng.randi() % 3:
+			0:
+				world.st("cone", q + Vector3(0, 0.3, 0), Vector3(0.3, 0.6, 0.3), col)
+			1:
+				for k in range(4):
+					world.st("cyl", q + Vector3(k * 0.1 - 0.15, 0.3 + (k % 2) * 0.12, 0), Vector3(0.05, 0.5 + (k % 2) * 0.25, 0.05), col)
+			_:
+				world.st("ball", q + Vector3(0, 0.15, 0), Vector3(0.5, 0.3, 0.45), Color(0.4, 0.4, 0.42))
+	for i in range(count):
+		var kind: int = [0, 1, 2, 3, 5, 1, 0, 2][i % 8] if theme != 2 else [3, 5, 1, 2, 0, 4][i % 6]
+		_fish(c + Vector3(0, size.y / 2 + 0.3, 0), kind, rng.randf_range(0.8, 1.5), Vector3(size.x / 2 - 0.8, size.y / 2 - 0.6, size.z / 2 - 0.8), i)
+
+# рыба: 0 клоун, 1 хирург (синяя), 2 ангел, 3 акула, 4 медуза, 5 скат
+func _fish(centre: Vector3, kind: int, k: float, area: Vector3, seed: int) -> void:
+	var n := U.node(self, centre)
+	var body: Color = [Color(1.0, 0.45, 0.05), Color(0.15, 0.4, 0.95), Color(0.95, 0.85, 0.4), Color(0.45, 0.5, 0.58), Color(0.85, 0.6, 0.95, 0.55), Color(0.5, 0.45, 0.4)][kind]
+	var tail := U.node(n, Vector3(0, 0, 0.3 * k))
+	var sz := Vector3(0.14, 0.18, 0.42) * k
+	match kind:
+		3:
+			sz = Vector3(0.32, 0.34, 1.3) * k
+			U.part(n, "ball", Vector3.ZERO, sz, body)
+			U.part(n, "ball", Vector3(0, -0.05 * k, -0.2 * k), Vector3(0.28, 0.2, 0.9) * k, Color(0.9, 0.92, 0.95))
+			U.part(n, "cone", Vector3(0, 0.3 * k, 0.05 * k), Vector3(0.28, 0.4, 0.28) * k, body.darkened(0.15))
+			U.part(tail, "cone", Vector3(0, 0.15 * k, 0.3 * k), Vector3(0.3, 0.55, 0.12) * k, body.darkened(0.1)).rotation.x = PI / 2 - 0.5
+			U.part(tail, "cone", Vector3(0, -0.12 * k, 0.28 * k), Vector3(0.2, 0.3, 0.1) * k, body.darkened(0.1)).rotation.x = -PI / 2 + 0.5
+			for s in [-1.0, 1.0]:
+				U.part(n, "cone", Vector3(s * 0.25 * k, -0.12 * k, -0.2 * k), Vector3(0.1, 0.5, 0.2) * k, body.darkened(0.1)).rotation.z = s * 1.25
+		4:
+			U.part(n, "ball", Vector3.ZERO, Vector3(0.5, 0.36, 0.5) * k, body)
+			for t in range(8):
+				var a := t * TAU / 8.0
+				U.part(tail, "cyl", Vector3(cos(a) * 0.16 * k, -0.3 * k, sin(a) * 0.16 * k), Vector3(0.015, 0.45, 0.015) * k, Color(0.9, 0.7, 1.0, 0.5))
+		5:
+			U.part(n, "ball", Vector3.ZERO, Vector3(0.9, 0.07, 0.75) * k, body)
+			U.part(n, "ball", Vector3(0, 0.05 * k, -0.2 * k), Vector3(0.22, 0.12, 0.25) * k, body.lightened(0.1))
+			U.part(tail, "cyl", Vector3(0, 0, 0.7 * k), Vector3(0.025, 0.9, 0.025) * k, body.darkened(0.2)).rotation.x = PI / 2
+			for s in [-1.0, 1.0]:
+				U.part(n, "ball", Vector3(s * 0.45 * k, 0, 0.1 * k), Vector3(0.5, 0.04, 0.4) * k, body)
+		_:
+			U.part(n, "ball", Vector3.ZERO, sz, body)
+			if kind == 0:
+				for z in [-0.12, 0.08]:
+					U.part(n, "ball", Vector3(0, 0, z * k), Vector3(0.145, 0.185, 0.04) * k, Color.WHITE)
+			if kind == 1:
+				U.part(n, "ball", Vector3(0, 0.02 * k, 0.06 * k), Vector3(0.145, 0.04, 0.3) * k, Color(0.05, 0.05, 0.1))
+			if kind == 2:
+				U.part(n, "ball", Vector3.ZERO, Vector3(0.05, 0.42, 0.3) * k, Color(0.9, 0.9, 0.95))
+			U.part(n, "cone", Vector3(0, 0.17 * k, 0), Vector3(0.04, 0.2, 0.3) * k, body.darkened(0.2))
+			U.part(tail, "cone", Vector3(0, 0, 0.12 * k), Vector3(0.04, 0.26, 0.2) * k, Color(1, 0.85, 0.2) if kind == 1 else body.darkened(0.1)).rotation.x = PI / 2
+			for s in [-1.0, 1.0]:
+				U.part(n, "ball", Vector3(s * 0.075 * k, 0.03 * k, -0.15 * k), Vector3(0.03, 0.04, 0.03) * k, Color.WHITE)
+				U.part(n, "ball", Vector3(s * 0.082 * k, 0.03 * k, -0.158 * k), Vector3(0.015, 0.02, 0.015) * k, Color.BLACK)
+				U.part(n, "ball", Vector3(s * 0.1 * k, -0.04 * k, 0.0), Vector3(0.02, 0.1, 0.12) * k, body.darkened(0.15)).rotation.z = s * 0.5
+	fishes.append({"node": n, "tail": tail, "centre": centre, "area": area, "speed": 0.35 + (seed % 5) * 0.07 + (0.1 if kind == 3 else 0.0), "phase": seed * 1.7, "kind": kind})
+
+func _update_fish() -> void:
+	var t: float = world.now()
+	for f in fishes:
+		var a: float = t * f["speed"] + f["phase"]
+		var area: Vector3 = f["area"]
+		var pos := Vector3(cos(a) * area.x, sin(a * 1.6 + f["phase"]) * area.y * 0.8, sin(a * 0.9) * area.z)
+		var ahead := Vector3(-sin(a) * area.x, cos(a * 1.6 + f["phase"]) * area.y * 1.28 * 0.1, cos(a * 0.9) * 0.9 * area.z)
+		var n: Node3D = f["node"]
+		n.position = f["centre"] + pos
+		if f["kind"] == 4:
+			n.position.y = f["centre"].y + sin(t * 1.2 + f["phase"]) * area.y * 0.8
+			f["tail"].scale.y = 1.0 + sin(t * 3.0 + f["phase"]) * 0.12
+		else:
+			n.rotation.y = atan2(-ahead.x, -ahead.z)
+			f["tail"].rotation.y = sin(t * 7.0 + f["phase"]) * (0.5 if f["kind"] != 5 else 0.2)
+
+func _escalator_ride(delta: float) -> void:
+	var player: Node3D = world.player
+	if player.frozen:
+		return
+	var feet := player.global_position
+	for e in escalators:
+		var d: Vector3 = e["b"] - e["a"]
+		var t: float = (feet - e["a"]).dot(d) / d.length_squared()
+		if t > 0.0 and t < 1.0 and absf(feet.x - e["a"].x) < 1.1 and absf(feet.y - (e["a"].y + d.y * t)) < 0.7:
+			player.global_position += d.normalized() * e["dir"] * 1.4 * delta
+			return
 
 # самолёт, нос смотрит в -X
 func _plane(pos: Vector3, to_city: bool) -> void:
@@ -264,7 +497,9 @@ func _plane_pose(plane: Dictionary, phase: float) -> void:
 	n.position = plane["home"] + Vector3(-110.0 * k * k, maxf(k - 0.3, 0.0) * 60.0, 0)
 	n.rotation.z = -clampf((k - 0.25) * 1.2, 0.0, 0.18)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_update_fish()
+	_escalator_ride(delta)
 	var phase := _phase()
 	for plane in planes:
 		_plane_pose(plane, phase)
@@ -330,7 +565,12 @@ func _apartments() -> void:
 		world.wall(p + Vector3(3, y0 + 0.3, -5.2), Vector3(2.4, 0.6, 1.0), Color(0.2, 0.3, 0.6))
 		world.wall(p + Vector3(3, y0 + 0.2, -3.4), Vector3(1.2, 0.4, 0.8), Color(0.5, 0.35, 0.2))
 		world.wall(p + Vector3(8.5, y0 + 0.45, -4), Vector3(1.0, 0.9, 4.0), Color(0.75, 0.75, 0.78))
-		world.st("box", p + Vector3(3, y0 + 3.3, -2), Vector3(1.2, 0.08, 1.2), Color(1, 0.95, 0.8), true)
+		for lp in [Vector3(3, 3.2, -2), Vector3(-2, 3.2, 4), Vector3(6, 3.2, 4)]:
+			world.add_lamp("apt%d" % f, p + lp + Vector3(0, y0, 0), Vector3(1.0, 0.06, 1.0), 7.0, 0.8)
+		var sw := U.node(self, p + Vector3(-5.75, y0 + 1.3, -2))
+		sw.rotation.y = PI / 2
+		world.items.button(sw, Vector3.ZERO, Vector3(0.14, 0.2, 0.06), Color(0.95, 0.85, 0.3), "", world.cycle_lamp.bind("apt%d" % f))
+		U.text(sw, "Свет", Vector3(0, 0.17, 0.04), 0.05, Color.WHITE)
 		U.text(world, "Спальня", p + Vector3(-2, y0 + 2.7, 1.2), 0.2)
 		U.text(world, "Ванная", p + Vector3(6, y0 + 2.7, 1.2), 0.2)
 		U.text(world, "Гостиная и кухня", p + Vector3(3, y0 + 2.7, -6.8), 0.2)

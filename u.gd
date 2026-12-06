@@ -123,42 +123,40 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 	var root := node(parent)
 	var skin := Color(0.23, 0.19, 0.19).lerp(fur, 0.15)
+	var face := Color(0.78, 0.62, 0.5).lerp(fur, 0.2)
 	var hair := fur_mat(fur)
-	capsule(root, Vector3(0, -0.47, 0.07), 0.115, 0.52, fur).material_override = hair
-	var chest := part(root, "ball", Vector3(0, -0.3, 0.07), Vector3(0.42, 0.22, 0.22), fur)
-	chest.material_override = hair
-	part(root, "cyl", Vector3(0, -0.2, 0.05), Vector3(0.22, 0.05, 0.2), Color(0.85, 0.1, 0.12))
-	part(root, "box", Vector3(0.05, -0.28, -0.06), Vector3(0.06, 0.15, 0.025), Color(0.85, 0.1, 0.12))
+	# круглое туловище и короткая шея
+	part(root, "ball", Vector3(0, -0.3, 0.06), Vector3(0.4, 0.44, 0.34), fur).material_override = hair
+	part(root, "ball", Vector3(0, -0.3, -0.05), Vector3(0.27, 0.3, 0.14), face.lightened(0.1))
 	var head := node(root)
-	var skull := part(head, "ball", Vector3(0, 0, 0.02), Vector3(0.3, 0.33, 0.3), fur)
+	var skull := part(head, "ball", Vector3(0, 0, 0.02), Vector3(0.33, 0.31, 0.31), fur)
 	skull.material_override = hair
-	var crest := capsule(head, Vector3(0, 0.16, 0.04), 0.045, 0.2, fur)
-	crest.material_override = hair
-	crest.rotation.x = PI / 2
-	var bits := [skull, crest,
-		part(head, "box", Vector3(0, 0.0, -0.11), Vector3(0.19, 0.12, 0.06), skin),
-		part(head, "box", Vector3(0, 0.065, -0.14), Vector3(0.23, 0.045, 0.05), skin.darkened(0.3)),
-		part(head, "ball", Vector3(0, -0.075, -0.13), Vector3(0.18, 0.11, 0.13), skin),
-		part(head, "box", Vector3(0, -0.095, -0.19), Vector3(0.09, 0.012, 0.015), Color.BLACK),
+	var tuft := part(head, "ball", Vector3(0, 0.15, 0.0), Vector3(0.1, 0.08, 0.1), fur)
+	tuft.material_override = hair
+	var bits := [skull, tuft,
+		part(head, "ball", Vector3(0, -0.06, -0.11), Vector3(0.2, 0.15, 0.1), face),
+		part(head, "ball", Vector3(0, -0.035, -0.17), Vector3(0.045, 0.03, 0.02), Color(0.12, 0.08, 0.08)),
+		part(head, "ball", Vector3(0, -0.105, -0.155), Vector3(0.07, 0.014, 0.02), Color(0.35, 0.12, 0.12)),
 	]
-	for x in [-0.052, 0.052]:
-		bits.append(part(head, "ball", Vector3(x, 0.025, -0.14), Vector3(0.04, 0.028, 0.02), Color(1.0, 0.75, 0.2)))
-		bits.append(part(head, "ball", Vector3(x, 0.025, -0.151), Vector3.ONE * 0.017, Color.BLACK))
-		bits.append(part(head, "ball", Vector3(x * 0.4, -0.055, -0.19), Vector3.ONE * 0.018, Color.BLACK))
-		bits.append(part(head, "ball", Vector3(x * 3.0, 0.02, 0.03), Vector3(0.05, 0.08, 0.05), skin))
+	for x in [-0.062, 0.062]:
+		bits.append(part(head, "ball", Vector3(x, 0.04, -0.12), Vector3(0.1, 0.11, 0.06), Color.WHITE))
+		bits.append(part(head, "ball", Vector3(x * 0.95, 0.04, -0.152), Vector3(0.06, 0.07, 0.03), Color(0.08, 0.05, 0.04)))
+		bits.append(part(head, "ball", Vector3(x * 0.8, 0.065, -0.17), Vector3.ONE * 0.018, Color.WHITE))
+		bits.append(part(head, "ball", Vector3(x * 1.9, -0.05, -0.12), Vector3(0.05, 0.03, 0.02), Color(0.95, 0.55, 0.55)))
+		bits.append(part(head, "ball", Vector3(x * 2.6, 0.02, 0.03), Vector3(0.07, 0.07, 0.04), face))
 	var arms := []
 	if own:
-		for b in bits:
-			b.layers = 2  # свою голову видит только камера телефона
+		for bit in bits:
+			bit.layers = 2  # свою голову видит только камера телефона
 	else:
 		for side in [-1.0, 1.0]:
-			var arm := node(root, Vector3(side * 0.22, -0.3, 0.06))
-			var limb := capsule(arm, Vector3(side * 0.09, -0.27, 0), 0.052, 0.64, fur)
+			var arm := node(root, Vector3(side * 0.22, -0.2, 0.06))
+			var limb := capsule(arm, Vector3(side * 0.07, -0.2, 0), 0.075, 0.5, fur)
 			limb.material_override = hair
-			limb.rotation.z = side * 0.32
-			part(arm, "ball", Vector3(side * 0.18, -0.57, -0.01), Vector3(0.1, 0.13, 0.075), skin)
+			limb.rotation.z = side * 0.3
+			part(arm, "ball", Vector3(side * 0.15, -0.43, -0.01), Vector3(0.13, 0.13, 0.12), fur).material_override = hair
 			for k in range(3):
-				capsule(arm, Vector3(side * (0.158 + k * 0.022), -0.635, -0.012), 0.016, 0.095, skin)
+				part(arm, "ball", Vector3(side * (0.13 + k * 0.03), -0.5, -0.03 + k * 0.012), Vector3.ONE * 0.04, skin)
 			arms.append(arm)
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			mi.visibility_range_end = 16.0 if mi.scale.x < 0.12 else 55.0
@@ -192,14 +190,13 @@ static func dress(g: Dictionary, jacket: int, hat: int, own := false) -> void:
 		var col: Color = COATS[(jacket - 1) % COATS.size()]
 		var c := node(g["root"])
 		c.name = "Clothes"
-		capsule(c, Vector3(0, -0.45, 0.07), 0.135, 0.5, col)
-		part(c, "ball", Vector3(0, -0.3, 0.07), Vector3(0.46, 0.25, 0.25), col)
-		part(c, "box", Vector3(0, -0.3, -0.058), Vector3(0.03, 0.25, 0.012), col.lightened(0.35))
+		part(c, "ball", Vector3(0, -0.3, 0.06), Vector3(0.44, 0.48, 0.38), col)
+		part(c, "box", Vector3(0, -0.3, -0.12), Vector3(0.03, 0.4, 0.012), col.lightened(0.35))
 		for arm in g["arms"]:
 			var s := node(arm)
 			s.name = "Clothes"
 			var side := signf(arm.position.x)
-			capsule(s, Vector3(side * 0.09, -0.2, 0), 0.066, 0.4, col).rotation.z = side * 0.32
+			capsule(s, Vector3(side * 0.07, -0.2, 0), 0.085, 0.42, col).rotation.z = side * 0.3
 	if hat > 0:
 		var h := node(g["head"])
 		h.name = "Clothes"

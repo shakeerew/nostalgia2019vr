@@ -74,6 +74,7 @@ func _ready() -> void:
 	_headset("q2", "Meta Quest 2 (витрина)", Vector3(16, 1.05, -34), Color(0.92, 0.92, 0.94))
 	_headset("q3", "Meta Quest 3 (витрина)", Vector3(20, 1.05, -34), Color(0.85, 0.86, 0.9))
 	_shops()
+	_place_switches()
 	_radios()
 	wallet = U.text(self, "", Vector3.ZERO, 0.035, Color(0.5, 1, 0.5))
 	wallet.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1014,3 +1015,11 @@ func _loading_tick(delta: float) -> void:
 func set_style_and_refresh(key: String, value: int, phone) -> void:
 	set_style(key, value)
 	phone.show_app.call_deferred("style")
+
+# выключатели света у дверей домов (группы ламп задаёт main)
+func _place_switches() -> void:
+	for spot in world.switch_spots:
+		var n := U.node(world, spot[1])
+		n.rotation.y = spot[2]
+		button(n, Vector3.ZERO, Vector3(0.14, 0.2, 0.06), Color(0.95, 0.85, 0.3), "", world.cycle_lamp.bind(spot[0]))
+		U.text(n, "Свет", Vector3(0, 0.17, 0.04), 0.05, Color.WHITE)
