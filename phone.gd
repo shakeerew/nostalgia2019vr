@@ -63,7 +63,7 @@ func show_app(name: String) -> void:
 		return
 	_key(Vector3(-0.055, -0.16, 0.004), Vector2(0.075, 0.035), Color(0.35, 0.35, 0.4), "Назад", show_app.bind("menu"))
 	if app == "orders":
-		U.text(page, items.job_text(), Vector3(0, 0.05, 0.006), 0.017)
+		U.text(page, items.job_text() + ("\n\n" + items.world.jobs.status() if items.world.jobs and items.world.jobs.status() != "" else ""), Vector3(0, 0.05, 0.006), 0.017)
 		if items.job.is_empty():
 			_key(Vector3(0.04, -0.065, 0.004), Vector2(0.1, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
 	elif app == "camera":

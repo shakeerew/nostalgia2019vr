@@ -120,7 +120,7 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 	return l
 
 # Горилла без ног (свой дизайн). Возвращает корень и части для анимации.
-static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
+static func gorilla(parent: Node, fur: Color, own := false, legs := false) -> Dictionary:
 	var root := node(parent)
 	var skin := Color(0.23, 0.19, 0.19).lerp(fur, 0.15)
 	var face := Color(0.78, 0.62, 0.5).lerp(fur, 0.2)
@@ -160,7 +160,14 @@ static func gorilla(parent: Node, fur: Color, own := false) -> Dictionary:
 			arms.append(arm)
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			mi.visibility_range_end = 45.0 if mi.scale.x < 0.12 else 160.0
-	return {"root": root, "head": head, "arms": arms}
+	var leg_nodes := []
+	if legs and not own:
+		for side in [-1.0, 1.0]:
+			var leg := node(root, Vector3(side * 0.1, -0.5, 0.04))
+			capsule(leg, Vector3(0, -0.25, 0), 0.075, 0.5, fur).material_override = hair
+			part(leg, "ball", Vector3(0, -0.52, -0.04), Vector3(0.15, 0.1, 0.22), skin)
+			leg_nodes.append(leg)
+	return {"root": root, "head": head, "arms": arms, "legs": leg_nodes}
 
 # ---------- стиль: цвет шерсти и одежда ----------
 const SKINS := [Color(0.17, 0.14, 0.13), Color(0.94, 0.93, 0.9), Color(0.07, 0.07, 0.08), Color(0.45, 0.46, 0.5), Color(0.76, 0.77, 0.8)]

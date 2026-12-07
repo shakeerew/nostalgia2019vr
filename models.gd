@@ -2,7 +2,7 @@ extends RefCounted
 # Модели вещей, мебели и машин. Одни и те же модели видят хозяин и другие игроки.
 const U = preload("res://u.gd")
 const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant", "tv", "sink", "toilet", "bath", "fridge"]
-const LOOKS := ["tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
+const LOOKS := ["switch", "tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
 	"sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
 
 static func build(look: String, parent: Node) -> Node3D:
@@ -14,6 +14,13 @@ static func build(look: String, parent: Node) -> Node3D:
 	elif look == "parcel":
 		U.part(n, "box", Vector3.ZERO, Vector3(0.3, 0.22, 0.26), Color(0.7, 0.5, 0.3))
 		U.part(n, "box", Vector3.ZERO, Vector3(0.31, 0.23, 0.05), Color(0.9, 0.8, 0.5))
+	elif look == "switch":
+		U.part(n, "box", Vector3(0, 0, 0), Vector3(0.22, 0.13, 0.014), Color(0.05, 0.05, 0.07))
+		U.part(n, "box", Vector3(0, 0, 0.008), Vector3(0.2, 0.115, 0.002), Color(0.35, 0.8, 0.5), true)
+		U.part(n, "box", Vector3(-0.135, 0, 0), Vector3(0.05, 0.14, 0.02), Color(0.1, 0.6, 0.9))
+		U.part(n, "box", Vector3(0.135, 0, 0), Vector3(0.05, 0.14, 0.02), Color(0.9, 0.2, 0.25))
+		U.part(n, "ball", Vector3(-0.135, 0.03, 0.012), Vector3.ONE * 0.018, Color(0.15, 0.15, 0.18))
+		U.part(n, "ball", Vector3(0.135, -0.03, 0.012), Vector3.ONE * 0.018, Color(0.15, 0.15, 0.18))
 	elif look == "gun":
 		U.part(n, "box", Vector3(0, 0.03, -0.06), Vector3(0.06, 0.08, 0.26), Color(1, 0.5, 0.05))
 		U.part(n, "box", Vector3(0, -0.06, 0.03), Vector3(0.05, 0.12, 0.06), Color(0.15, 0.15, 0.18))
@@ -118,7 +125,7 @@ static func build(look: String, parent: Node) -> Node3D:
 	return n
 
 static func half(look: String) -> float:
-	var heights := {"phone": 0.2, "sofa": 0.3, "chair": 0.3, "table": 0.31, "lamp": 0.6, "shelf": 0.7, "bed": 0.2, "plant": 0.38, "tv": 0.38, "sink": 0.5, "toilet": 0.28, "bath": 0.35, "fridge": 0.95}
+	var heights := {"phone": 0.2, "sofa": 0.3, "chair": 0.3, "table": 0.31, "lamp": 0.6, "shelf": 0.7, "switch": 0.08, "bed": 0.2, "plant": 0.38, "tv": 0.38, "sink": 0.5, "toilet": 0.28, "bath": 0.35, "fridge": 0.95}
 	return heights.get(look, 0.1)
 
 # машина: кузов, наклонные стёкла, колёса с дисками, зеркала, фары. Нос смотрит в -Z.

@@ -22,6 +22,7 @@ func build() -> void:
 	_mall_tower()
 	_airport()
 	_moscow()
+	_gate_signs()
 	_apartments()
 
 var escalators: Array = []
@@ -323,10 +324,29 @@ func _plane(pos: Vector3, to_city: bool) -> void:
 	U.part(n, "box", Vector3(0, 3.3, 0), Vector3(12, 0.15, 2.8), white)
 	U.part(n, "ball", Vector3(-6, 2.15, 0), Vector3(3.2, 2.4, 2.75), white)
 	U.part(n, "cone", Vector3(7.4, 2.15, 0), Vector3(2.4, 3.0, 2.7), white).rotation.z = -PI / 2
-	for z in [-5.0, 5.0]:
-		U.part(n, "box", Vector3(0.5, 1.2, z), Vector3(2.4, 0.14, 7.4), white).rotation.y = signf(z) * -0.28
-		U.part(n, "cyl", Vector3(0, 0.8, z * 0.75), Vector3(0.9, 1.8, 0.9), stripe).rotation.z = PI / 2
-	U.part(n, "box", Vector3(6.8, 4.4, 0), Vector3(1.8, 2.4, 0.14), stripe).rotation.z = -0.4
+	# крылья со стреловидностью, закрылки, двигатели с лопастями
+	var metal := Color(0.7, 0.72, 0.78)
+	for s in [-1.0, 1.0]:
+		var w := U.part(n, "box", Vector3(0.8, 1.15, s * 4.9), Vector3(2.8, 0.16, 7.2), white)
+		w.rotation.y = s * -0.42
+		U.part(n, "box", Vector3(1.7, 1.15, s * 5.9), Vector3(0.7, 0.18, 5.0), stripe).rotation.y = s * -0.42
+		U.part(n, "box", Vector3(-0.2, 1.4, s * 8.1), Vector3(0.9, 0.7, 0.1), stripe).rotation.y = s * -0.42
+		var eng := U.part(n, "cyl", Vector3(-1.0, 0.7, s * 3.6), Vector3(0.95, 2.0, 0.95), metal)
+		eng.rotation.z = PI / 2
+		U.part(n, "cyl", Vector3(-2.02, 0.7, s * 3.6), Vector3(0.7, 0.1, 0.7), Color(0.05, 0.05, 0.07)).rotation.z = PI / 2
+		U.part(n, "box", Vector3(-1.0, 0.95, s * 3.6), Vector3(0.5, 0.5, 0.15), metal)
+		# горизонтальный стабилизатор
+		U.part(n, "box", Vector3(6.6, 2.7, s * 1.9), Vector3(1.6, 0.1, 2.6), white).rotation.y = s * -0.5
+	# хвост: плавник и сужающийся конус
+	U.part(n, "box", Vector3(6.6, 4.5, 0), Vector3(2.2, 3.0, 0.14), stripe).rotation.z = -0.35
+	U.part(n, "box", Vector3(7.0, 5.7, 0), Vector3(1.0, 0.5, 0.16), white).rotation.z = -0.35
+	# кабина пилотов: лобовые стёкла
+	for z in [-0.5, 0.5]:
+		U.part(n, "box", Vector3(-7.15, 2.45, z), Vector3(0.1, 0.45, 0.65), Color(0.1, 0.15, 0.25), true).rotation.y = z * 0.9
+	U.part(n, "ball", Vector3(-7.3, 1.7, 0), Vector3(0.6, 0.6, 0.6), Color(0.15, 0.15, 0.17))
+	# надписи на борту
+	for z in [-1.42, 1.42]:
+		U.text(n, "НОСТАЛЬГИЯ ЭЙР", Vector3(0, 2.85, z), 0.28, Color(0.1, 0.25, 0.65), 0.0 if z > 0 else 180.0)
 	for x in [-4.0, 1.5]:
 		U.part(n, "cyl", Vector3(x, 0.45, 0), Vector3(0.9, 0.4, 0.9), Color(0.08, 0.08, 0.09)).rotation.x = PI / 2
 	for i in range(5):
@@ -554,7 +574,32 @@ func _plane_pose(plane: Dictionary, phase: float) -> void:
 	n.position = plane["home"] + Vector3(-110.0 * k * k, maxf(k - 0.3, 0.0) * 60.0, 0)
 	n.rotation.z = -clampf((k - 0.25) * 1.2, 0.0, 0.18)
 
+var gate_cd := 0.0
+const GATE_IN := Vector3(82, 0, -24)
+func _gates(delta: float) -> void:
+	gate_cd = maxf(0.0, gate_cd - delta)
+	var car: Node3D = world.items.drive
+	if car == null or gate_cd > 0.0:
+		return
+	var out := MALL + Vector3(20, -12, 0)
+	var inn := MALL + Vector3(-19, -12, 0)
+	if car.global_position.distance_to(GATE_IN) < 3.5:
+		car.global_position = inn + Vector3(0, 0.1, 0)
+		world.items._seat()
+		gate_cd = 3.0
+	elif car.global_position.distance_to(out) < 3.0:
+		car.global_position = GATE_IN + Vector3(3.5, 0.1, -3.5)
+		world.items._seat()
+		gate_cd = 3.0
+
+func _gate_signs() -> void:
+	U.part(world, "box", GATE_IN + Vector3(0, 0.03, 0), Vector3(5, 0.04, 5), Color(0.2, 0.7, 0.3, 0.6), true)
+	U.text(world, "ВЪЕЗД В ПОДЗЕМНУЮ ПАРКОВКУ ТЦ\n(заезжай на зелёный круг)", GATE_IN + Vector3(0, 3.2, 0), 0.35, Color(1, 0.95, 0.4))
+	U.part(world, "box", MALL + Vector3(20, -12 + 0.03, 0), Vector3(4, 0.04, 4), Color(0.8, 0.2, 0.2, 0.6), true)
+	U.text(world, "ВЫЕЗД НАРУЖУ", MALL + Vector3(20, -12 + 3.5, 0), 0.4, Color(1, 0.5, 0.4), 90)
+
 func _process(delta: float) -> void:
+	_gates(delta)
 	_update_fish()
 	_escalator_ride(delta)
 	var phase := _phase()

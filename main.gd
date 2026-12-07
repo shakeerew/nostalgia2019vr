@@ -6,6 +6,7 @@ const Items = preload("res://items.gd")
 const Life = preload("res://life.gd")
 const Net = preload("res://net.gd")
 const Places = preload("res://places.gd")
+const Jobs = preload("res://jobs.gd")
 const Models = preload("res://models.gd")
 const FX = preload("res://fx.gd")
 const DAY_LENGTH := 1200.0
@@ -21,6 +22,7 @@ var cars: Array = []
 var towers: Array = []
 var trampolines: Array = []
 var places: Node3D
+var jobs: Node3D
 var drops: Array = []  # квартиры и дома для доставки
 var wave_time := 0.0
 var _flush_later: Node3D
@@ -28,7 +30,7 @@ var last_hands := [Vector3.ZERO, Vector3.ZERO]
 # участки под магазинами (x, z, ширина, глубина), там нельзя строить высотки
 const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10, 8), Rect2(15, 2, 10, 8),
 	Rect2(-25, 16, 10, 8), Rect2(15, 16, 10, 8), Rect2(-68, 1.5, 12, 16), Rect2(48, -3, 28, 18), Rect2(-68, 17.5, 12, 9),
-	Rect2(55, 16, 14, 13), Rect2(76, -6, 50, 36), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12), Rect2(-103, 6, 22, 16), Rect2(-111, 54, 22, 18)]
+	Rect2(55, 16, 14, 13), Rect2(76, -6, 50, 36), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12), Rect2(-103, 6, 22, 16), Rect2(-111, 54, 22, 18), Rect2(44, -34, 40, 18), Rect2(-10, -34, 8, 18)]
 const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
 var extra_routes: Array = []  # маршруты NPC из других мест
@@ -69,6 +71,10 @@ func _ready() -> void:
 	places.world = self
 	add_child(places)
 	places.build()
+	jobs = Jobs.new()
+	jobs.world = self
+	add_child(jobs)
+	jobs.build()
 	items.load_game()
 	var net := Net.new()
 	net.player = player
@@ -96,6 +102,15 @@ func st(kind: String, pos: Vector3, size: Vector3, color: Color, collide := fals
 	batches[key].append([Transform3D(Basis.from_scale(size), pos), color])
 	if collide:
 		U.solid(self, pos, size)
+
+# ветка или цилиндр вдоль направления dir (для деревьев)
+func st_along(kind: String, from: Vector3, dir: Vector3, length: float, thick: float, color: Color) -> void:
+	var d := dir.normalized()
+	var basis := Basis(Quaternion(Vector3.UP, d)) * Basis.from_scale(Vector3(thick, length, thick))
+	var key := kind + ":" + ":%d_%d" % [floori(from.x / 100.0), floori(from.z / 100.0)]
+	if not batches.has(key):
+		batches[key] = []
+	batches[key].append([Transform3D(basis, from + d * length / 2.0), color])
 
 func wall(pos: Vector3, size: Vector3, color: Color, tex := "plaster") -> void:
 	st("box", pos, size, color, true, false, tex)
@@ -267,7 +282,7 @@ func _city() -> void:
 	_mall(Vector3(100, 0, 10))
 	_parking()
 	_forest()
-	_props(77, Rect2(-215, -215, 430, 430), 700)
+	_props(77, Rect2(-215, -215, 430, 430), 450)
 	_mcdonalds(Vector3(-18, 0, -25))
 	_ikea(Vector3(18, 0, -29))
 	_shop(Vector3(-20, 0, 6), Vector3(10, 4, 8), Color(0.5, 0.25, 0.65), "Игры и диски 2019")
@@ -393,7 +408,7 @@ func _forest() -> void:
 	var placed := 0
 	for i in range(900):
 		var p := Vector3(rng.randf_range(-215, 215), 0, rng.randf_range(-215, 215))
-		if is_free(p, 5.0) and placed < 260:
+		if is_free(p, 5.0) and placed < 210:
 			tree(p, 1.0)
 			placed += 1
 
@@ -431,50 +446,57 @@ func _lamp(p: Vector3) -> void:
 	st("cyl", p + Vector3(0, 1.8, 0), Vector3(0.14, 3.6, 0.14), Color(0.2, 0.22, 0.28), true)
 	st("ball", p + Vector3(0, 3.7, 0), Vector3.ONE * 0.42, Color.WHITE, false, true)
 
-# заснеженные деревья: разная высота, тип и расположение веток (по координатам)
+# заснеженные деревья: у каждого свой тип, высота и расположение веток (по координатам)
 func tree(p: Vector3, k: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(absf(p.x) * 131.0 + absf(p.z) * 71.0) + 5
 	var kind := rng.randi() % 4
-	var s := k * rng.randf_range(0.7, 1.6)
-	var bark := Color(0.3, 0.2, 0.12)
+	var s := k * rng.randf_range(0.8, 1.5)
+	var bark := Color(0.28, 0.19, 0.12)
 	var snow := Color(0.97, 0.98, 1.0)
-	var trunk_h := rng.randf_range(0.5, 1.3) * s
-	st("cyl", p + Vector3(0, trunk_h / 2, 0), Vector3(0.22, trunk_h, 0.22) * s, bark, true)
-	U.solid(self, p + Vector3(0, 1.0 * s, 0), Vector3(0.9, 2.0, 0.9) * s)
+	U.solid(self, p + Vector3(0, 1.0 * s, 0), Vector3(0.7, 2.0, 0.7) * s)
 	if kind == 2:
-		# лиственное без листьев: ветки лесенкой в разные стороны
-		st("cyl", p + Vector3(0, trunk_h + 0.6 * s, 0), Vector3(0.16, 1.2, 0.16) * s, bark)
-		for i in range(rng.randi_range(5, 9)):
-			var ang := rng.randf() * TAU
-			var h := trunk_h + rng.randf_range(0.2, 1.7) * s
-			var len := rng.randf_range(0.6, 1.5) * s
-			for j in range(4):
-				var f := (j + 1) / 4.0
-				var q := p + Vector3(cos(ang) * len * f, h + len * f * 0.7, sin(ang) * len * f)
-				st("box", q, Vector3.ONE * (0.13 - j * 0.02) * s, bark)
-				if j >= 2:
-					st("ball", q + Vector3(0, 0.07 * s, 0), Vector3(0.2, 0.08, 0.2) * s, snow)
+		_bare_tree(p, s, rng, bark, snow)
 		return
-	var tiers := rng.randi_range(3, 6)
-	var base_w := rng.randf_range(1.1, 1.9) * s
-	var tier_h := rng.randf_range(0.55, 0.9) * s
-	var green := Color(0.05 + rng.randf() * 0.05, 0.3 + rng.randf() * 0.15, 0.17 + rng.randf() * 0.08)
+	var trunk_h := (rng.randf_range(0.7, 1.4) if kind == 1 else rng.randf_range(0.3, 0.7)) * s
+	st("cyl", p + Vector3(0, (trunk_h + 1.5 * s) / 2, 0), Vector3(0.24, trunk_h + 1.5 * s, 0.24) * (1.0 if kind != 1 else 1.2), bark)
+	var tiers := rng.randi_range(4, 7)
+	var base_w := rng.randf_range(1.3, 2.2) * s
+	var tier_h := rng.randf_range(0.8, 1.1) * s
+	var green := Color(0.04 + rng.randf() * 0.05, 0.26 + rng.randf() * 0.14, 0.14 + rng.randf() * 0.08)
 	for i in range(tiers):
-		var w := base_w * (1.0 - i / float(tiers + 0.5))
-		var y := trunk_h + i * tier_h * 0.62
-		st("cone", p + Vector3(0, y + tier_h * 0.5, 0), Vector3(w, tier_h, w), green)
-		st("cone", p + Vector3(0, y + tier_h * 0.62, 0), Vector3(w * 0.8, tier_h * 0.55, w * 0.8), snow)
-		if kind == 1:  # торчащие ветки с шапочками снега
-			for b in range(rng.randi_range(2, 4)):
-				var ang := rng.randf() * TAU
-				var q := p + Vector3(cos(ang) * w * 0.55, y + tier_h * 0.3, sin(ang) * w * 0.55)
-				st("box", q, Vector3(0.1, 0.07, 0.1) * s, bark)
-				st("ball", q + Vector3(0, 0.06, 0), Vector3(0.2, 0.07, 0.2) * s, snow)
-	st("cone", p + Vector3(0, trunk_h + tiers * tier_h * 0.62 + 0.2 * s, 0), Vector3(0.28, 0.5, 0.28) * s, snow)
+		var w := base_w * (1.0 - i / float(tiers + 1))
+		var y := trunk_h + i * tier_h * 0.55
+		var off := Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07)) * s
+		st("cone", p + off + Vector3(0, y + tier_h * 0.5, 0), Vector3(w, tier_h, w), green.lightened(i * 0.01))
+		# снег лежит шапкой на ярусе и свисает по краям
+		st("cone", p + off + Vector3(0, y + tier_h * 0.58, 0), Vector3(w * 0.72, tier_h * 0.62, w * 0.72), snow)
+		for n in range(rng.randi_range(3, 6)):
+			var ang := rng.randf() * TAU
+			st("ball", p + off + Vector3(cos(ang) * w * 0.42, y + tier_h * 0.22, sin(ang) * w * 0.42), Vector3(0.32, 0.14, 0.32) * s, snow)
+	st("cone", p + Vector3(0, trunk_h + tiers * tier_h * 0.55 + 0.1 * s, 0), Vector3(0.45, 0.8, 0.45) * s, snow)
 
-# Полое здание со входом и раздвижными дверями. Фасад смотрит в +Z.
-func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1.0, back_door := false) -> void:
+# голое лиственное дерево: ствол и ветки под углами с снегом сверху
+func _bare_tree(p: Vector3, s: float, rng: RandomNumberGenerator, bark: Color, snow: Color) -> void:
+	var h := rng.randf_range(1.6, 2.6) * s
+	st_along("cyl", p, Vector3(rng.randf_range(-0.05, 0.05), 1, rng.randf_range(-0.05, 0.05)), h, 0.3 * s, bark)
+	for i in range(rng.randi_range(4, 7)):
+		var from := p + Vector3(0, h * rng.randf_range(0.35, 0.95), 0)
+		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.5, 1.1), rng.randf_range(-1, 1)).normalized()
+		_branch(from, dir, rng.randf_range(0.8, 1.5) * s, 0.14 * s, 2, rng, bark, snow)
+	st_along("cyl", p + Vector3(0, h - 0.1, 0), Vector3(0, 1, 0), 0.5 * s, 0.1 * s, bark)
+
+func _branch(from: Vector3, dir: Vector3, length: float, thick: float, depth: int, rng: RandomNumberGenerator, bark: Color, snow: Color) -> void:
+	st_along("cyl", from, dir, length, thick, bark)
+	# снег лежит на верхней стороне ветки
+	st_along("cyl", from + Vector3(0, thick * 0.55, 0) + dir * length * 0.1, dir, length * 0.8, thick * 1.05, snow)
+	var tip := from + dir * length
+	if depth > 0:
+		for j in range(2):
+			var nd := (dir + Vector3(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.1, 0.7), rng.randf_range(-0.9, 0.9))).normalized()
+			_branch(from + dir * length * rng.randf_range(0.5, 1.0), nd, length * 0.6, thick * 0.65, depth - 1, rng, bark, snow)
+
+func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1.0, back_door := false, roof := true) -> void:
 	var w := s.x / 2
 	var d := s.z / 2 * facing
 	st("box", p + Vector3(0, 0.015, 0), Vector3(s.x, 0.02, s.z), floor_color, false, false, "tile")
@@ -485,10 +507,11 @@ func _room(p: Vector3, s: Vector3, color: Color, floor_color: Color, facing := 1
 	else:
 		wall(p + Vector3(0, s.y / 2, -d), Vector3(s.x, s.y, 0.25), color)
 	_door_side(p, s, color, d, facing, true)
-	wall(p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), color.darkened(0.3))
-	st("box", p + Vector3(0, s.y + 0.26, 0), Vector3(s.x + 0.4, 0.12, s.z + 0.4), Color.WHITE)
-	for i in [-0.25, 0.25]:
-		st("box", p + Vector3(s.x * i, s.y - 0.06, 0), Vector3(0.4, 0.08, s.z * 0.6), Color.WHITE, false, true)
+	if roof:
+		wall(p + Vector3(0, s.y + 0.1, 0), Vector3(s.x + 0.3, 0.2, s.z + 0.3), color.darkened(0.3))
+		st("box", p + Vector3(0, s.y + 0.26, 0), Vector3(s.x + 0.4, 0.12, s.z + 0.4), Color.WHITE)
+		for i in [-0.25, 0.25]:
+			st("box", p + Vector3(s.x * i, s.y - 0.06, 0), Vector3(0.4, 0.08, s.z * 0.6), Color.WHITE, false, true)
 	indoor.append(AABB(p - Vector3(w, 0, s.z / 2), s + Vector3(0, 0.3, 0)))
 	var n := maxi(ceili(s.x / 12.0), 1)
 	for k in range(n):
@@ -550,9 +573,9 @@ func _electro(p: Vector3) -> void:
 
 # автосалон: машины на витрине
 func _showroom(p: Vector3) -> void:
-	var list := [["car_black", -7.0, "Внедорожник 8000 ₽"], ["car_gold", -2.3, "Спорткар 6000 ₽"], ["car_blue", 2.4, "Синяя 3500 ₽"], ["car_red", 7.1, "Красная 2000 ₽"]]
+	var list := [["car_black", -8.0, "Внедорожник 8000 ₽"], ["car_gold", -3.6, "Спорткар 6000 ₽"], ["car_blue", 0.8, "Синяя 3500 ₽"], ["car_red", 5.2, "Красная 2000 ₽"]]
 	for e in list:
-		var at: Vector3 = p + Vector3(e[1], 0, -2.0)
+		var at: Vector3 = p + Vector3(e[1], 0, -3.6)
 		st("cyl", at + Vector3(0, 0.07, 0), Vector3(4.6, 0.14, 4.6), Color(0.85, 0.85, 0.9))
 		st("cyl", at + Vector3(0, 0.15, 0), Vector3(4.2, 0.03, 4.2), Color(0.15, 0.17, 0.25), false, true)
 		var car := U.node(self, at + Vector3(0, 0.14, 0))
@@ -566,6 +589,15 @@ func _mcdonalds(p: Vector3) -> void:
 	_room(p, Vector3(16, 4.6, 14), red, Color(0.55, 0.35, 0.25))
 	U.text(self, "McDonald's", p + Vector3(0, 3.7, 7.2), 1.1, Color(1, 0.8, 0.05))
 	wall(p + Vector3(0, 0.55, -4), Vector3(9, 1.1, 1), Color(0.85, 0.82, 0.76))
+	# МакАвто: полоса и окно выдачи у восточной стены
+	st("box", p + Vector3(12, 0.02, 0), Vector3(7, 0.03, 36), Color(0.22, 0.23, 0.27), false, false, "asphalt")
+	for k in range(-5, 6):
+		st("box", p + Vector3(12, 0.04, k * 3.2), Vector3(0.12, 0.01, 1.6), Color(1, 0.9, 0.4))
+	wall(p + Vector3(8.45, 0.55, 1), Vector3(0.7, 1.1, 2.4), Color(0.85, 0.82, 0.76))
+	wall(p + Vector3(8.4, 3.2, 1), Vector3(1.5, 0.15, 3.0), red)
+	st("box", p + Vector3(8.06, 1.9, 1), Vector3(0.05, 1.3, 2.0), GLASS)
+	U.text(self, "МакАвто", p + Vector3(8.6, 3.7, 1), 0.7, Color(1, 0.8, 0.05), 90)
+	add_desk("mcd_auto", p + Vector3(8.5, 0, 1), Vector3(1, 0, 0), 1.1, 0.7, false)
 	add_desk("mcd", p + Vector3(-1.5, 0, -4), Vector3(0, 0, 1), 1.1, 1.0)
 	add_desk("mcd2", p + Vector3(1.5, 0, -4), Vector3(0, 0, 1), 1.1, 1.0, true)
 	for x in [-3.0, 0.0, 3.0]:
@@ -602,7 +634,7 @@ func _ikea(p: Vector3) -> void:
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
 func _mall(p: Vector3) -> void:
-	_room(p, Vector3(44, 5, 30), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78), -1.0)
+	_room(p, Vector3(44, 5, 30), Color(0.82, 0.8, 0.76), Color(0.85, 0.82, 0.78), -1.0, false, false)
 	var titles := [["Фудкорт", Vector3(-11, 0, 7), Color(0.8, 0.25, 0.15)], ["Телефоны", Vector3(-3, 0, 9), Color(0.15, 0.4, 0.75)],
 		["Гаджеты VR", Vector3(5, 0, 9), Color(0.4, 0.2, 0.65)], ["Игрушки", Vector3(11, 0, 6), Color(0.1, 0.6, 0.35)]]
 	var n := 0
@@ -674,7 +706,7 @@ func _npcs() -> void:
 		var r: Array = routes[i % routes.size()]
 		var pts := [Vector3(r[0], 1.05, r[2]), Vector3(r[1], 1.05, r[2]), Vector3(r[1], 1.05, r[3]), Vector3(r[0], 1.05, r[3])]
 		# внутри магазинов ходят по прямой перед прилавком
-		var g := U.gorilla(self, colors[i % colors.size()])
+		var g := U.gorilla(self, colors[i % colors.size()], false, true)
 		if i % 3 == 0:
 			# рабочие в жилетах и касках
 			U.capsule(g["root"], Vector3(0, -0.42, 0.08), 0.165, 0.42, Color(1.0, 0.55, 0.0))
@@ -715,7 +747,9 @@ func _update_npcs(delta: float) -> void:
 			dir = to_me.normalized()
 		root.rotation.y = lerp_angle(root.rotation.y, atan2(-dir.x, -dir.z), minf(delta * 6, 1))
 		var s := sin(t * 6 + g["phase"])
-		root.position.y = 1.05 + (0.0 if near else absf(s) * 0.07)
+		root.position.y = 1.05 + (0.0 if near else absf(s) * 0.04)
+		g["legs"][0].rotation.x = 0.0 if near else s * 0.6
+		g["legs"][1].rotation.x = 0.0 if near else -s * 0.6
 		g["arms"][0].rotation.x = 0.0 if near else s * 0.7
 		g["arms"][1].rotation.x = 0.0 if near else -s * 0.7
 		g["arms"][1].rotation.z = 2.4 + sin(clock * 9) * 0.35 if near else 0.0
