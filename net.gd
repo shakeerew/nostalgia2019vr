@@ -29,7 +29,7 @@ var furniture_wait := 0.0
 var taken := []  # недавно забранные чужие вещи: [look, pos, время]
 # голос (рация)
 const VOICE_RATE := 16000
-const VOICE_CHUNK := 1600  # 100 мс
+const VOICE_CHUNK := 3200  # 200 мс: вдвое меньше сообщений
 const SILENCE := 0.008
 var capture: AudioEffectCapture
 var mic_ok := false
@@ -38,6 +38,11 @@ var pending := PackedFloat32Array()
 var src_pos := 0.0
 var mic_icon: Node3D
 var level := 0.0
+var mic: AudioStreamPlayer
+var mic_keep := []  # старые потоки: если их освободить, Godot на Android выключает запись насовсем
+var mic_wait := 1.0
+var mic_dead := 0.0  # сколько секунд при нажатой кнопке с микрофона идёт полная тишина
+var silence := 0.0  # сколько секунд сервер молчит
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -67,7 +72,13 @@ func send_rate() -> float:
 	var count := others.size() + 1
 	if count == 1:
 		return 1.0  # в комнате никого: не тратим месячную квоту
-	return minf(MAX_RATE, BUDGET / (count * count))
+	# голос тоже сообщения: пока кто-то говорит, позы шлём реже, чтобы не превысить лимит
+	var talkers := 1 if talking else 0
+	for other in others.values():
+		if other.get("talk", 0.0) > 0.0:
+			talkers += 1
+	var voice := talkers * count * float(VOICE_RATE) / VOICE_CHUNK
+	return minf(MAX_RATE, maxf(BUDGET - voice, BUDGET / 3.0) / (count * count))
 
 func _process(delta: float) -> void:
 	_update_avatars(delta)
@@ -91,9 +102,19 @@ func _process(delta: float) -> void:
 	if not open:
 		open = true
 		beat = 0.0
+		silence = 0.0
 		_send(room, "phx_join", {"config": {"broadcast": {"self": false}}})
 	while socket.get_available_packet_count() > 0:
+		silence = 0.0
 		_receive(socket.get_packet().get_string_from_utf8())
+	# связь может «зависнуть» после сна гарнитуры: сокет открыт, а ответов нет
+	silence += delta
+	if silence > HEARTBEAT * 2.0 + 10.0:
+		socket.close()
+		socket = null
+		joined = false
+		retry = 0.0
+		return
 	beat += delta
 	if beat >= HEARTBEAT:
 		beat = 0.0
@@ -165,6 +186,7 @@ func _receive(raw: String) -> void:
 		joined = payload.get("status") == "ok"
 		if not joined:
 			push_warning("Supabase: вход в канал отклонён: " + raw)
+			socket.close()  # через 5 секунд попробуем снова
 	elif event == "phx_error" or event == "phx_close":
 		socket.close()
 	elif event == "broadcast" and payload is Dictionary and payload.get("payload") is Dictionary:
@@ -350,7 +372,9 @@ func _setup_mic() -> void:
 		return
 	OS.request_permissions()
 	var bus := AudioServer.get_bus_index("Mic")
-	if bus < 0:
+	if bus >= 0:
+		capture = AudioServer.get_bus_effect(bus, 0)
+	else:
 		bus = AudioServer.bus_count
 		AudioServer.add_bus(bus)
 		AudioServer.set_bus_name(bus, "Mic")
@@ -358,12 +382,11 @@ func _setup_mic() -> void:
 		capture = AudioEffectCapture.new()
 		capture.buffer_length = 0.5
 		AudioServer.add_bus_effect(bus, capture)
-	var mic := AudioStreamPlayer.new()
+	mic = AudioStreamPlayer.new()
 	mic.stream = AudioStreamMicrophone.new()
 	mic.bus = "Mic"
 	add_child(mic)
-	mic.play()
-	mic_ok = true
+	mic_ok = true  # сам микрофон включит _mic_watch, когда будет разрешение
 	mic_icon = U.node(player.camera, Vector3(-0.16, -0.13, -0.4))
 	var body := U.part(mic_icon, "cyl", Vector3(0, 0.012, 0), Vector3(0.016, 0.03, 0.016), Color(0.3, 1, 0.4), true)
 	U.part(mic_icon, "ball", Vector3(0, 0.027, 0), Vector3(0.016, 0.016, 0.016), Color(0.3, 1, 0.4), true)
@@ -377,7 +400,28 @@ func _setup_mic() -> void:
 	mic_icon.visible = false
 	body.name = "MicBody"
 
+# Godot может сам отключить поток микрофона (не успели прийти данные), а без разрешения
+# он не включается вовсе. Поэтому раз в секунду проверяем и запускаем заново.
+func _mic_watch(delta: float, granted: bool) -> void:
+	if mic == null:
+		return
+	mic_wait -= delta
+	if mic_wait > 0.0:
+		return
+	mic_wait = 1.0
+	if granted and not mic.playing:
+		mic.play()
+		if mic.has_stream_playback():
+			mic_keep.append(mic.get_stream_playback())
+
+func _tint_mic(dead: bool) -> void:
+	var color := Color(1, 0.25, 0.2) if dead else Color(0.3, 1, 0.4)
+	for mi in mic_icon.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override.albedo_color = color
+
 func _voice_update(delta: float) -> void:
+	if mic:
+		_mic_watch(delta, "android.permission.RECORD_AUDIO" in OS.get_granted_permissions())
 	var down := false
 	if player and items and items.game == "":
 		var grip: XRController3D = player.hands[1]["grip"]
@@ -392,9 +436,17 @@ func _voice_update(delta: float) -> void:
 			talking = false
 			_flush_voice(true)
 		capture.clear_buffer()
+		mic_dead = 0.0
 		return
 	talking = true
 	var frames := capture.get_buffer(capture.get_frames_available())
+	mic_dead += delta
+	for f in frames:
+		if f != Vector2.ZERO:
+			mic_dead = 0.0
+			break
+	if mic_icon:
+		_tint_mic(mic_dead > 1.5)
 	var step := float(AudioServer.get_mix_rate()) / VOICE_RATE
 	for f in frames:
 		pending.append((f.x + f.y) * 0.5)
@@ -446,6 +498,9 @@ func _apply_voice(data: Dictionary) -> void:
 	var playback: AudioStreamGeneratorPlayback = other["voice"].get_stream_playback()
 	if playback == null:
 		return
+	if not other["voice"].playing:
+		other["voice"].play()
+		playback = other["voice"].get_stream_playback()
 	if other["idle"] > 0.4:
 		for i in range(1600):
 			playback.push_frame(Vector2.ZERO)

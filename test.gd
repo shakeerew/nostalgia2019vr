@@ -238,6 +238,28 @@ func logic() -> void:
 		err += absf(wave[i] - back[i])
 	print("adpcm ok bytes ", packed.size(), " err ", err / 1600)
 	assert(packed.size() < 900 and err / 1600 < 0.02)
+	# микрофон: ждёт разрешения и включается снова, если поток остановился
+	var radio = load("res://net.gd").new()
+	radio.mic = AudioStreamPlayer.new()
+	radio.mic.stream = AudioStreamGenerator.new()
+	main.add_child(radio.mic)
+	radio._mic_watch(2.0, false)
+	assert(not radio.mic.playing)
+	radio._mic_watch(2.0, true)
+	assert(radio.mic.playing and radio.mic_keep.size() == 1)
+	radio.mic.stop()
+	await wait(3)
+	radio._mic_watch(2.0, true)
+	assert(radio.mic.playing and radio.mic_keep.size() == 2)
+	# пока все говорят и молчат, в лимит Supabase укладываемся
+	for i in range(4):
+		radio.others["p%d" % i] = {"talk": 0.0}
+	var quiet: float = radio.send_rate()
+	radio.talking = true
+	assert(radio.send_rate() < quiet and radio.send_rate() * 25 + 5 * 5 <= 100.0)
+	radio.mic.queue_free()
+	radio.free()
+	print("mic ok")
 	# стиль: цвет и одежда применяются без ошибок
 	for s in range(5):
 		items.set_style("skin", s)
