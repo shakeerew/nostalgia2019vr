@@ -1,5 +1,6 @@
 extends RefCounted
 const FX = preload("res://fx.gd")
+const TwoSided = preload("res://label.gd")
 # Помощники для построения моделей. Статичная геометрия собирается в MultiMesh (мало draw calls).
 
 static var mats := {}
@@ -106,7 +107,8 @@ static func solid(parent: Node, pos: Vector3, size: Vector3) -> StaticBody3D:
 	return sb
 
 static func text(parent: Node, t: String, pos: Vector3, height: float, color := Color.WHITE, rot_y := 0.0) -> Label3D:
-	var l := Label3D.new()
+	var l := TwoSided.new()
+	l.font = TwoSided.game_font()
 	l.text = t
 	l.font_size = 64
 	l.outline_size = 10
@@ -118,6 +120,12 @@ static func text(parent: Node, t: String, pos: Vector3, height: float, color := 
 	l.visibility_range_end = clampf(height * 70.0, 14.0, 130.0)
 	parent.add_child(l)
 	return l
+
+# уменьшает текст, если он шире заданного
+static func fit(l: Label3D, width: float) -> void:
+	var wide: float = l.font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * l.pixel_size
+	if wide > width:
+		l.pixel_size *= width / wide
 
 # Горилла без ног (свой дизайн). Возвращает корень и части для анимации.
 static func gorilla(parent: Node, fur: Color, own := false, legs := false) -> Dictionary:

@@ -163,6 +163,15 @@ func logic() -> void:
 		items.buy(w, 10, Vector3(0, 1, 0))
 	assert(items.money == 4950)
 	items.money = cash
+	# тексты читаются с двух сторон и обновляются вместе
+	var sample = load("res://u.gd").text(main, "Тест 2019", Vector3(0, 3, 0), 0.2)
+	sample.text = "Новый 2019 ₽"
+	await wait(3)
+	assert(sample.back.text == sample.text and sample.back.visible and not sample.double_sided and not sample.back.double_sided)
+	for ch in "Quicksand Жёлтый ₽":
+		assert(sample.font.has_char(ch.unicode_at(0)) or sample.font.fallbacks.any(func(f): return f.has_char(ch.unicode_at(0))))
+	sample.queue_free()
+	print("text ok")
 	# голос: ADPCM-кодек сохраняет форму сигнала
 	var wave := PackedFloat32Array()
 	for i in range(1600):
@@ -290,6 +299,10 @@ func shots() -> void:
 	root.add_child(cam)
 	cam.make_current()
 	main.items.tv_power()
+	main.items.backpack.clear()
+	main.items.phones[0].body.visible = true
+	main.items.phones[0].body.position = Vector3(-2.5, 0.66, 0.7)
+	main.items.phones[0].show_app("menu")
 	var Models = load("res://models.gd")
 	var demo = Models.car(main, Color(0.85, 0.1, 0.1))
 	demo["root"].position = Vector3(0, 0, -9)
@@ -323,6 +336,7 @@ func shots() -> void:
 		["tramp_a", Vector3(98, 24.5, 22), Vector3(100, 21, 0), 0.5],
 		["tramp_b", Vector3(104, 24.5, 6), Vector3(103, 20.5, -5), 0.5],
 		["portal", Vector3(-170, 1.7, 42), Vector3(-170, 1.4, 50), 0.5],
+		["phone", Vector3(-2.5, 1.0, 1.25), Vector3(-2.5, 0.66, 0.7), 0.5],
 		["window", Vector3(697, 35.6, -33), Vector3(705, 30, -60), 0.5],
 		["car", Vector3(4, 2.2, -5), Vector3(0, 0.6, -10), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]

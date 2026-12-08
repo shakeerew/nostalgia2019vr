@@ -89,7 +89,7 @@ func button(parent: Node, pos: Vector3, size: Vector3, color: Color, label: Stri
 	var b := U.node(parent, pos)
 	U.part(b, "box", Vector3.ZERO, size, color)
 	if label != "":
-		U.text(b, label, Vector3(0, 0, size.z / 2 + 0.002), minf(size.y * 0.4, 0.05))
+		U.fit(U.text(b, label, Vector3(0, 0, size.z / 2 + 0.002), minf(size.y * 0.4, 0.05)), size.x * 0.92)
 	buttons.append({"node": b, "half": size / 2 + Vector3(0.012, 0.012, 0.025), "action": action, "inside": [false, false], "wait": 0.0, "vr": vr})
 	return b
 
@@ -679,7 +679,7 @@ func _stand(pos: Vector3, goods: Array, yaw := 0.0, d := Vector3.ZERO) -> void:
 		var y := top - 0.18 - (i / columns) * 0.19
 		var b := button(n, Vector3(x, y, -0.02), Vector3(0.46, 0.16, 0.04), Color(0.15, 0.4, 0.75), "", buy.bind(goods[i][2], goods[i][1], pos, d))
 		var words: String = goods[i][0]
-		U.text(b, words, Vector3(0, 0.025, 0.022), minf(0.04, 0.72 / maxi(words.length(), 1)))
+		U.fit(U.text(b, words, Vector3(0, 0.025, 0.022), 0.04), 0.43)
 		U.text(b, "%d ₽" % goods[i][1], Vector3(0, -0.038, 0.022), 0.04, Color(1, 0.9, 0.4))
 	# корпус не выступает вперёд за кнопки, иначе рука упирается раньше нажатия
 	var body := StaticBody3D.new()
@@ -1085,12 +1085,12 @@ func _loading() -> void:
 	if not get_viewport().use_xr:
 		return
 	var root := U.node(player.camera, Vector3(0, 0, -0.3))
-	var bg := U.part(root, "box", Vector3.ZERO, Vector3(3, 3, 0.01), Color(0.04, 0.06, 0.14), true)
-	var title := U.text(root, "2019\nНОСТАЛЬГИЯ", Vector3(0, 0.03, 0.02), 0.05, Color(1, 0.9, 0.6))
-	var bar := U.part(root, "box", Vector3(-0.1, -0.06, 0.01), Vector3(0.001, 0.004, 0.002), Color(0.5, 0.8, 1), true)
+	var bg := U.part(root, "box", Vector3.ZERO, Vector3(3, 3, 0.01), Color.BLACK, true)
+	var title := U.text(root, "2019\nНОСТАЛЬГИЯ", Vector3(0, 0.03, 0.02), 0.05, Color(0.75, 0.75, 0.75))
+	var bar := U.part(root, "box", Vector3(-0.1, -0.06, 0.01), Vector3(0.001, 0.004, 0.002), Color(0.55, 0.55, 0.55), true)
 	var flakes := []
 	for i in range(16):
-		flakes.append(U.part(root, "ball", Vector3(cos(i * 2.4) * 0.12, sin(i * 1.7) * 0.1, 0.012), Vector3.ONE * 0.004, Color.WHITE, true))
+		flakes.append(U.part(root, "ball", Vector3(cos(i * 2.4) * 0.12, sin(i * 1.7) * 0.1, 0.012), Vector3.ONE * 0.004, Color(0.4, 0.4, 0.4), true))
 	for n in [bg, bar] + flakes:
 		n.material_override = n.material_override.duplicate()
 		n.material_override.no_depth_test = true
