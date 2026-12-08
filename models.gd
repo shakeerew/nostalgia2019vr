@@ -2,7 +2,7 @@ extends RefCounted
 # Модели вещей, мебели и машин. Одни и те же модели видят хозяин и другие игроки.
 const U = preload("res://u.gd")
 const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant", "tv", "sink", "toilet", "bath", "fridge"]
-const LOOKS := ["switch", "tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
+const LOOKS := ["bun", "donut", "sushi", "sushi_set", "coffee", "toyball", "switch", "tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
 	"sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
 
 static func build(look: String, parent: Node) -> Node3D:
@@ -42,6 +42,27 @@ static func build(look: String, parent: Node) -> Node3D:
 	elif look == "icecream":
 		U.part(n, "cone", Vector3(0, -0.06, 0), Vector3(0.09, 0.14, 0.09), Color(0.85, 0.6, 0.3)).rotation.z = PI
 		U.part(n, "ball", Vector3(0, 0.05, 0), Vector3.ONE * 0.11, Color(1, 0.7, 0.8))
+	elif look == "bun":
+		U.part(n, "ball", Vector3.ZERO, Vector3(0.14, 0.08, 0.1), Color(0.82, 0.55, 0.22))
+	elif look == "donut":
+		U.part(n, "cyl", Vector3.ZERO, Vector3(0.13, 0.045, 0.13), Color(0.8, 0.55, 0.25))
+		U.part(n, "cyl", Vector3(0, 0.025, 0), Vector3(0.12, 0.012, 0.12), Color(0.95, 0.4, 0.65))
+		U.part(n, "cyl", Vector3(0, 0.033, 0), Vector3(0.04, 0.006, 0.04), Color(0.35, 0.2, 0.1))
+	elif look == "sushi" or look == "sushi_set":
+		var count := 3 if look == "sushi" else 6
+		U.part(n, "box", Vector3(0, -0.025, 0), Vector3(0.2, 0.012, 0.14), Color(0.1, 0.1, 0.12))
+		for k in range(count):
+			var at := Vector3(-0.06 + (k % 3) * 0.06, 0, -0.03 + (k / 3) * 0.06)
+			U.part(n, "cyl", at, Vector3(0.05, 0.035, 0.05), Color(0.08, 0.2, 0.1))
+			U.part(n, "cyl", at + Vector3(0, 0.019, 0), Vector3(0.042, 0.006, 0.042), Color(0.96, 0.95, 0.9))
+			U.part(n, "ball", at + Vector3(0, 0.025, 0), Vector3.ONE * 0.022, Color(1.0, 0.45, 0.25))
+	elif look == "coffee":
+		U.part(n, "cyl", Vector3.ZERO, Vector3(0.08, 0.12, 0.08), Color(0.95, 0.92, 0.85))
+		U.part(n, "cyl", Vector3(0, 0.066, 0), Vector3(0.088, 0.015, 0.088), Color(0.3, 0.18, 0.1))
+		U.part(n, "cyl", Vector3(0, -0.005, 0), Vector3(0.083, 0.045, 0.083), Color(0.15, 0.45, 0.25))
+	elif look == "toyball":
+		U.part(n, "ball", Vector3.ZERO, Vector3.ONE * 0.24, Color(0.2, 0.6, 0.95))
+		U.part(n, "cyl", Vector3.ZERO, Vector3(0.245, 0.04, 0.245), Color(1.0, 0.85, 0.15))
 	elif look == "juice":
 		U.part(n, "box", Vector3.ZERO, Vector3(0.08, 0.14, 0.06), Color(1, 0.6, 0.05))
 		U.part(n, "cyl", Vector3(0.02, 0.1, 0), Vector3(0.012, 0.08, 0.012), Color.WHITE)

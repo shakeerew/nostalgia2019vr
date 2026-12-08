@@ -202,7 +202,7 @@ func add_item(look: String, pos: Vector3, yaw := 0.0) -> Dictionary:
 	if look in Models.FURNITURE:
 		kind = "furniture"
 		radius = 0.9
-	elif look in ["burger", "fries", "pizza", "icecream", "juice", "fruit"]:
+	elif look in ["burger", "fries", "pizza", "icecream", "juice", "fruit", "bun", "donut", "sushi", "sushi_set", "coffee"]:
 		kind = "food"
 	elif look.begins_with("box_"):
 		kind = "box"
@@ -552,7 +552,7 @@ func _fall(delta: float) -> void:
 				item["vel"] = Vector3(0, minf(item["vel"].y, 0.0), 0)
 		else:
 			node.global_position = to
-		if node.global_position.y < -3:
+		if node.global_position.y < -20:
 			node.global_position.y = 1.0
 			item["vel"] = Vector3.ZERO
 
@@ -656,7 +656,7 @@ func _stand_at(key: String, goods: Array, dist := -1.0) -> void:
 	var d: Vector3 = dk["d"]
 	var gap: float = dk["depth"] / 2.0 + 0.55 if dist < 0.0 else dist
 	var pos: Vector3 = dk["pos"] + d * gap
-	pos.y = 0.65
+	pos.y = dk["pos"].y + 0.65  # касса стоит на своём этаже
 	_stand(pos, goods, atan2(d.x, d.z), d)
 
 func _stand(pos: Vector3, goods: Array, yaw := 0.0, d := Vector3.ZERO) -> void:

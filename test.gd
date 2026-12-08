@@ -127,6 +127,42 @@ func logic() -> void:
 			print("BLOCKED ", node.global_position, " by ", hit.collider.get_path())
 	print("kiosk buttons ", checked, " blocked ", blocked)
 	assert(blocked == 0)
+	# подземная парковка: игрока не уносит домой
+	main.places.ride(main.places.MALL + Vector3(-19, -11.6, -10))
+	await create_timer(2.0).timeout
+	assert(main.player.global_position.y < -9.0 and main.player.global_position.x > 50.0)
+	print("parking ok ", main.player.global_position)
+	# поролоновая яма: под ней есть пол
+	var pit: Vector3 = main.places.MALL + Vector3(0, 4 * main.places.FLOOR_H, -9)
+	for x in [5.4, 7.0, 9.0, 11.0, 12.6]:
+		for z in [-2.4, 0.0, 2.4]:
+			var ray := PhysicsRayQueryParameters3D.create(pit + Vector3(x, 1.0, z), pit + Vector3(x, -1.0, z), 1)
+			assert(main.get_world_3d().direct_space_state.intersect_ray(ray))
+	print("foam pit ok")
+	# портал в трубе сажает в самолёт
+	main.places.phase_offset = 10.0 - fposmod(main.now(), 60.0)
+	main.places.ride(main.places.portal + Vector3(0, 0.3, 0))
+	main.places._portal(0.1)
+	assert(not main.places.flight.is_empty())
+	main.places.leave_plane()
+	main.places._portal(3.0)
+	assert(main.places.flight.is_empty())
+	print("portal ok")
+	main.places.ride(Vector3(0, 0.3, -8))
+	# кассы фудкорта стоят на втором этаже, а не под ним
+	var upstairs := 0
+	for b in items.buttons:
+		if is_instance_valid(b["node"]) and b["action"].get_method() == "buy" and b["node"].global_position.y > 5.0 and b["node"].global_position.y < 6.5:
+			upstairs += 1
+	assert(upstairs == 9)
+	print("food court ok")
+	# новая еда покупается
+	var cash: int = items.money
+	items.money = 5000
+	for w in ["bun", "donut", "sushi", "sushi_set", "coffee"]:
+		items.buy(w, 10, Vector3(0, 1, 0))
+	assert(items.money == 4950)
+	items.money = cash
 	# голос: ADPCM-кодек сохраняет форму сигнала
 	var wave := PackedFloat32Array()
 	for i in range(1600):
@@ -283,6 +319,10 @@ func shots() -> void:
 		["moscow", Vector3(700, 5, 20), Vector3(700, 22, -45), 0.45],
 		["courier_city", Vector3(694, 2.2, 15), Vector3(694, 0.8, 8), 0.5],
 		["kiosk_ikea", Vector3(18, 2.0, -20.5), Vector3(18, 0.7, -24), 0.5],
+		["food", Vector3(95, 7.2, 8), Vector3(95, 5.8, 1), 0.5],
+		["tramp_a", Vector3(98, 24.5, 22), Vector3(100, 21, 0), 0.5],
+		["tramp_b", Vector3(104, 24.5, 6), Vector3(103, 20.5, -5), 0.5],
+		["portal", Vector3(-170, 1.7, 42), Vector3(-170, 1.4, 50), 0.5],
 		["window", Vector3(697, 35.6, -33), Vector3(705, 30, -60), 0.5],
 		["car", Vector3(4, 2.2, -5), Vector3(0, 0.6, -10), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]

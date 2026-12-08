@@ -15,6 +15,11 @@ const APT := Vector3(-100, 0, 62)
 var world: Node3D
 var planes: Array = []
 var flight: Dictionary = {}
+var portal := Vector3.ZERO
+var portal_plane: Dictionary = {}
+var portal_wait := 0.0
+var balloons: Array = []
+var spinner: Node3D
 var lifts: Array = []
 var phase_offset := 0.0
 
@@ -99,13 +104,13 @@ func _trampoline_extras(top: Vector3) -> void:
 	for k in range(6):
 		world.wall(top + Vector3(-21.5, 1.6, -12 + k * 2.2), Vector3(0.6, 3.2, 2.1), pads[k % 4])
 	# поролоновая яма из цветных кубов
-	world.st("box", top + Vector3(14, -0.25, -9), Vector3(8, 0.5, 6), Color(0.2, 0.25, 0.4))
+	world.st("box", top + Vector3(9, -0.23, -9), Vector3(8, 0.5, 6), Color(0.2, 0.25, 0.4))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	for i in range(70):
-		var q := top + Vector3(14 + rng.randf_range(-3.6, 3.6), 0.12 + rng.randf() * 0.1, -9 + rng.randf_range(-2.6, 2.6))
+		var q := top + Vector3(9 + rng.randf_range(-3.6, 3.6), 0.12 + rng.randf() * 0.1, -9 + rng.randf_range(-2.6, 2.6))
 		world.st("box", q, Vector3.ONE * rng.randf_range(0.4, 0.7), pads[rng.randi() % 4])
-	world.trampolines.append(AABB(top + Vector3(10, -0.6, -12), Vector3(8, 1.6, 6)))
+	world.trampolines.append(AABB(top + Vector3(5, -0.6, -12), Vector3(8, 1.6, 6)))
 	# малые круглые батуты и длинная дорожка
 	for k in range(4):
 		var q := top + Vector3(-17 + k * 2.6, 0, 11.5)
@@ -126,7 +131,46 @@ func _trampoline_extras(top: Vector3) -> void:
 	for x in [-18.0, -4.0, 6.0]:
 		world.st("box", top + Vector3(x, 0.02, 2), Vector3(0.15, 0.01, 22), pads[int(x + 18) % 4])
 	U.text(world, "Зона прыжков", top + Vector3(0, 4, -14.6), 0.5, Color(1, 0.9, 0.4), 0)
-	U.text(world, "Поролоновая яма →", top + Vector3(14, 2.5, -12), 0.3, Color.WHITE, 0)
+	U.text(world, "Поролоновая яма", top + Vector3(9, 2.5, -12), 0.3, Color.WHITE, 0)
+
+	_playground(top)
+
+func _playground(top: Vector3) -> void:
+	var pads := [Color(0.95, 0.3, 0.35), Color(0.2, 0.75, 0.4), Color(0.95, 0.8, 0.15), Color(0.6, 0.35, 0.9)]
+	# ограждение у проёма эскалаторов, чтобы не падать вниз
+	world.wall(top + Vector3(14.3, 0.55, -6.25), Vector3(0.2, 1.1, 13.5), Color(0.25, 0.45, 0.85))
+	# скалодром
+	world.wall(top + Vector3(0, 2.0, -14.4), Vector3(7, 4.0, 0.4), Color(0.45, 0.47, 0.55))
+	for i in range(24):
+		world.wall(top + Vector3(-3.0 + (i % 6) * 1.2 + (i / 6 % 2) * 0.3, 0.6 + (i / 6) * 0.9, -14.1), Vector3(0.25, 0.15, 0.25), pads[i % 4])
+	U.text(world, "СКАЛОДРОМ", top + Vector3(0, 4.5, -14.2), 0.35, Color(1, 0.9, 0.4))
+	# рукоход
+	for z in [11.0, 13.0]:
+		for x in [-3.0, 5.0]:
+			world.wall(top + Vector3(x, 1.2, z), Vector3(0.14, 2.4, 0.14), Color(0.8, 0.8, 0.85))
+		world.wall(top + Vector3(1, 2.4, z), Vector3(8.14, 0.1, 0.1), Color(0.8, 0.8, 0.85))
+	for i in range(11):
+		world.wall(top + Vector3(-2.6 + i * 0.72, 2.4, 12), Vector3(0.08, 0.08, 2.0), pads[i % 4])
+	# мягкие столбики разной высоты
+	for i in range(9):
+		var h := 0.5 + (i * 7 % 5) * 0.3
+		var q := top + Vector3(14.5 + (i % 3) * 2.2, h / 2, 3.5 + (i / 3) * 2.6)
+		world.wall(q, Vector3(0.9, h, 0.9), pads[i % 4])
+	# вращающаяся мягкая балка (только для вида и касаний)
+	spinner = U.node(self, top + Vector3(-7, 0.9, 2))
+	U.part(spinner, "box", Vector3.ZERO, Vector3(5.5, 0.3, 0.3), pads[0])
+	U.part(spinner, "cyl", Vector3(0, -0.45, 0), Vector3(0.4, 0.9, 0.4), pads[2])
+	# шарики над батутами
+	for i in range(14):
+		var node := U.node(self, top + Vector3(-15 + (i % 7) * 3.8, 2.4 + (i * 3 % 4) * 0.6, -1.0 + (i / 7) * 6.0))
+		U.part(node, "ball", Vector3.ZERO, Vector3(0.4, 0.5, 0.4), pads[i % 4])
+		balloons.append({"node": node, "wait": 0.0})
+	U.text(world, "Лопай шарики в прыжке!", top + Vector3(-8, 5.2, 14.6), 0.4, Color.WHITE, 180)
+	# мячи, которые можно брать и кидать
+	for i in range(8):
+		var ball := Models.build("toyball", world.items)
+		ball.position = top + Vector3(-1.5 + (i % 4) * 0.5, 0.2, -8.0 + (i / 4) * 0.5)
+		world.items.add_grab("toyball", ball)
 
 func indoorize(pos: Vector3, size: Vector3) -> void:
 	world.indoor.append(AABB(pos, size))
@@ -182,9 +226,20 @@ func _food_floor(p: Vector3) -> void:
 	for x in [-16.0, -8.0, 0.0, 8.0]:
 		for z in [4.0, 9.0]:
 			world._table(p + Vector3(x, 0, z))
-	for x in [-15.0, -5.0, 5.0]:
-		world.wall(p + Vector3(x, 0.55, -9), Vector3(4, 1.1, 1.2), Color(0.85, 0.5, 0.2), "wood")
-		U.text(world, ["Пекарня", "Суши", "Кофе"][int((x + 15) / 10)], p + Vector3(x, 2.5, -9.7), 0.45, Color.WHITE, 180)
+	var shops := [
+		["mall_bakery", -15.0, "Пекарня", [["Булочка", 60, "bun"], ["Пончик", 80, "donut"], ["Пицца", 180, "pizza"]]],
+		["mall_sushi", -5.0, "Суши", [["Роллы", 220, "sushi"], ["Суши-сет", 350, "sushi_set"], ["Сок", 50, "juice"]]],
+		["mall_coffee", 5.0, "Кофе", [["Кофе", 90, "coffee"], ["Пончик", 80, "donut"], ["Мороженое", 60, "icecream"]]]]
+	for e in shops:
+		var q := p + Vector3(e[1], 0, -9)
+		world.wall(q + Vector3(0, 0.55, 0), Vector3(4, 1.1, 1.2), Color(0.85, 0.5, 0.2), "wood")
+		U.text(world, e[2], q + Vector3(0, 2.5, -0.7), 0.45, Color.WHITE)
+		world.add_desk(e[0], q, Vector3(0, 0, 1), 1.1, 1.2)
+		world.items._stand_at(e[0], e[3])
+		# витрина с едой по бокам от кассы
+		for k in range(4):
+			var food := Models.build(e[3][k % 2][2], self)
+			food.position = q + Vector3([-1.6, -1.1, 1.1, 1.6][k], 1.18, 0.2)
 	world.tree(p + Vector3(-19, 0, 12), 1.4)
 
 func _play_floor(p: Vector3) -> void:
@@ -355,6 +410,9 @@ func _plane(pos: Vector3, to_city: bool) -> void:
 			U.part(n, "box", Vector3(-2.75 + i * 1.5, 1.75, z), Vector3(0.12, 0.9, 0.7), stripe)
 	var plane := {"node": n, "home": pos, "to_city": to_city, "seat": 0}
 	planes.append(plane)
+	if to_city:
+		planes.append(plane)
+		return  # в аэропорту вместо кнопки зелёный портал в трубе
 	var sign := U.node(n, Vector3(-3, 0, -2.4))
 	U.part(sign, "box", Vector3(0, 0.4, 0), Vector3(0.08, 0.8, 0.08), Color(0.2, 0.2, 0.2))
 	world.items.button(sign, Vector3(0, 0.9, 0), Vector3(1.0, 0.3, 0.1), Color(0.15, 0.6, 0.25), "Сесть в самолёт: Москва-Сити" if to_city else "Сесть в самолёт: домой", board.bind(plane)).rotation.y = PI
@@ -396,7 +454,14 @@ func _airport() -> void:
 	world.st("box", p + Vector3(-5, 0.02, 40), Vector3(110, 0.03, 14), Color(0.25, 0.26, 0.3), false, false, "asphalt")
 	for i in range(16):
 		world.st("box", p + Vector3(-52 + i * 6.5, 0.04, 40), Vector3(3, 0.01, 0.3), Color.WHITE)
-	_plane(p + Vector3(0, 0, 40), true)
+	_plane(p + Vector3(4.5, 0, 40), true)  # крыло не должно заходить в трубу
+	portal = Vector3(p.x, 0, z1 - 0.5)
+	portal_plane = planes[-1]
+	U.part(world, "box", portal + Vector3(0, 1.35, 0), Vector3(2.6, 2.6, 0.06), Color(0.1, 1.0, 0.3, 0.55), true)
+	for s in [-1.3, 1.3]:
+		U.part(world, "box", portal + Vector3(s, 1.35, 0), Vector3(0.16, 2.7, 0.16), Color(0.1, 0.8, 0.25), true)
+	U.part(world, "box", portal + Vector3(0, 2.66, 0), Vector3(2.76, 0.16, 0.16), Color(0.1, 0.8, 0.25), true)
+	U.text(world, "ВХОД", portal + Vector3(0, 1.7, -0.08), 0.55, Color.WHITE, 180)
 	world.extra_routes.append([-215.0, -125.0, 24.0, 26.0])
 
 func _moscow() -> void:
@@ -571,7 +636,7 @@ func leave_plane() -> void:
 		return
 	var plane: Dictionary = flight["plane"]
 	_end_flight()
-	ride(plane["home"] + Vector3(-5, 0.3, -6))
+	ride(plane["home"] + (Vector3(-4.5, 0.3, -6) if plane["to_city"] else Vector3(-5, 0.3, -6)))
 
 func _end_flight() -> void:
 	flight["label"].queue_free()
@@ -617,7 +682,36 @@ func _gate_signs() -> void:
 	U.part(world, "box", MALL + Vector3(20, -12 + 0.03, 0), Vector3(4, 0.04, 4), Color(0.8, 0.2, 0.2, 0.6), true)
 	U.text(world, "ВЫЕЗД НАРУЖУ", MALL + Vector3(20, -12 + 3.5, 0), 0.4, Color(1, 0.5, 0.4), 90)
 
+func _portal(delta: float) -> void:
+	portal_wait = maxf(portal_wait - delta, 0.0)
+	if portal_wait > 0.0 or not flight.is_empty():
+		return
+	var me: Vector3 = world.player.camera.global_position - portal
+	if absf(me.x) < 1.3 and absf(me.z) < 0.6 and me.y > 0.0 and me.y < 2.8:
+		portal_wait = 2.0
+		board(portal_plane)
+
+# шарики лопаются рукой и появляются снова, мягкая балка крутится
+func _fun(delta: float) -> void:
+	if spinner:
+		spinner.rotate_y(delta * 1.2)
+	for b in balloons:
+		var node: Node3D = b["node"]
+		if b["wait"] > 0.0:
+			b["wait"] -= delta
+			node.visible = b["wait"] <= 0.0
+			continue
+		for h in world.player.hands:
+			if world.player.fingertip(h).distance_to(node.global_position) < 0.35:
+				b["wait"] = 6.0
+				node.visible = false
+				world.player.buzz(h, 0.7, 0.08)
+				FX.play(world, "coin", node.global_position, -6.0)
+				break
+
 func _process(delta: float) -> void:
+	_portal(delta)
+	_fun(delta)
 	_gates(delta)
 	_update_fish()
 	_escalator_ride(delta)

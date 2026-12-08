@@ -176,7 +176,7 @@ func _physics_process(delta: float) -> void:
 		if is_on_floor():
 			velocity.x = move_toward(velocity.x, 0, 6 * delta)
 			velocity.z = move_toward(velocity.z, 0, 6 * delta)
-	if position.y < -5:
+	if position.y < -20:  # подземная парковка на -12 м
 		position = SPAWN
 		reset_motion()
 
