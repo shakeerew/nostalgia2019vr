@@ -7,6 +7,8 @@ const Life = preload("res://life.gd")
 const Net = preload("res://net.gd")
 const Places = preload("res://places.gd")
 const Jobs = preload("res://jobs.gd")
+const School = preload("res://school.gd")
+const Dialogs = preload("res://dialogs.gd")
 const Models = preload("res://models.gd")
 const FX = preload("res://fx.gd")
 const DAY_LENGTH := 1200.0
@@ -23,6 +25,21 @@ var towers: Array = []
 var trampolines: Array = []
 var places: Node3D
 var jobs: Node3D
+var school: Node3D
+var dialogs: Node3D
+var talkers: Array = []  # {g, role}: с кем можно поговорить
+const DAY_NAMES := ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+const DAY_SHORT := ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+var day_override := -1  # для автотеста
+
+# игровые сутки длятся DAY_LENGTH и сменяются в игровую полночь, одинаково у всех игроков
+func weekday() -> int:
+	if day_override >= 0:
+		return day_override
+	return int(floor(now() / DAY_LENGTH + 0.3)) % 7
+
+func is_weekend() -> bool:
+	return weekday() >= 5
 var drops: Array = []  # квартиры и дома для доставки
 var wave_time := 0.0
 var _flush_later: Node3D
@@ -75,6 +92,10 @@ func _ready() -> void:
 	jobs.world = self
 	add_child(jobs)
 	jobs.build()
+	school = School.new()
+	school.world = self
+	add_child(school)
+	school.build()
 	items.load_game()
 	var net := Net.new()
 	net.player = player
@@ -86,6 +107,9 @@ func _ready() -> void:
 	_flush_batches()
 	_npcs()
 	_sellers()
+	dialogs = Dialogs.new()
+	dialogs.world = self
+	add_child(dialogs)
 	_cars()
 	_snow()
 	FX.loop(self, "wind", Vector3(0, 6, -8), -22.0)
@@ -719,6 +743,7 @@ func _npcs() -> void:
 		g["phase"] = i * 1.7
 		g["root"].position = pts[i % 4]
 		npcs.append(g)
+		talkers.append({"g": g, "role": "worker" if i % 3 == 0 else "passerby"})
 
 func _path_at(pts: Array, dist: float) -> Array:
 	var length := 0.0
@@ -739,6 +764,12 @@ func _update_npcs(delta: float) -> void:
 	var t := now()
 	for g in npcs:
 		var root: Node3D = g["root"]
+		if g.get("talking", false):
+			var face := me - root.position
+			root.rotation.y = atan2(-face.x, -face.z)
+			for limb in g["legs"] + g["arms"]:
+				limb.rotation = Vector3.ZERO
+			continue
 		var step := _path_at(g["points"], t * 1.1 + g["phase"] * 9.0)
 		var dir: Vector3 = step[1]
 		root.position = step[0]
@@ -771,6 +802,7 @@ func _sellers() -> void:
 		U.part(g["root"], "box", Vector3(0, -0.48, -0.08), Vector3(0.24, 0.3, 0.02), Color(0.1, 0.5, 0.25))
 		U.text(g["root"], "Продавец: привет!", Vector3(0, 0.34, 0), 0.09, Color.WHITE, 180)
 		sellers.append(g)
+		talkers.append({"g": g, "role": "cook" if key == "school_buffet" else "seller"})
 		i += 1
 
 # ---------- машины ----------

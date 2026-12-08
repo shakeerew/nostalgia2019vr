@@ -2,7 +2,7 @@ extends RefCounted
 # Модели вещей, мебели и машин. Одни и те же модели видят хозяин и другие игроки.
 const U = preload("res://u.gd")
 const FURNITURE := ["sofa", "chair", "table", "lamp", "shelf", "bed", "plant", "tv", "sink", "toilet", "bath", "fridge"]
-const LOOKS := ["bun", "donut", "sushi", "sushi_set", "coffee", "toyball", "switch", "tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
+const LOOKS := ["book_math", "book_rus", "book_eng", "book_world", "bun", "donut", "sushi", "sushi_set", "coffee", "toyball", "switch", "tv", "sink", "toilet", "bath", "fridge", "phone", "parcel", "gun", "spinner", "burger", "fries", "pizza", "icecream", "juice", "fruit", "q1", "q2", "q3", "box_q1", "box_q2", "box_q3",
 	"sofa", "chair", "table", "lamp", "shelf", "bed", "plant"]
 
 static func build(look: String, parent: Node) -> Node3D:
@@ -42,6 +42,11 @@ static func build(look: String, parent: Node) -> Node3D:
 	elif look == "icecream":
 		U.part(n, "cone", Vector3(0, -0.06, 0), Vector3(0.09, 0.14, 0.09), Color(0.85, 0.6, 0.3)).rotation.z = PI
 		U.part(n, "ball", Vector3(0, 0.05, 0), Vector3.ONE * 0.11, Color(1, 0.7, 0.8))
+	elif look.begins_with("book_"):
+		var cover: Color = {"book_math": Color(0.15, 0.35, 0.8), "book_rus": Color(0.75, 0.15, 0.2), "book_eng": Color(0.45, 0.2, 0.65), "book_world": Color(0.15, 0.55, 0.3)}[look]
+		U.part(n, "box", Vector3.ZERO, Vector3(0.17, 0.23, 0.035), cover)
+		U.part(n, "box", Vector3(0.005, 0, 0), Vector3(0.166, 0.215, 0.027), Color(0.95, 0.94, 0.88))
+		U.text(n, {"book_math": "Математика", "book_rus": "Русский\nязык", "book_eng": "English", "book_world": "Окружающий\nмир"}[look], Vector3(0, 0.02, 0.019), 0.024)
 	elif look == "bun":
 		U.part(n, "ball", Vector3.ZERO, Vector3(0.14, 0.08, 0.1), Color(0.82, 0.55, 0.22))
 	elif look == "donut":

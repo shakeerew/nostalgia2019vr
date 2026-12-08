@@ -56,11 +56,12 @@ func show_app(name: String) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if app == "camera" else SubViewport.UPDATE_DISABLED
 	U.part(page, "box", Vector3(0, 0, -0.002), Vector3(0.2, 0.37, 0.002), Color(0.12, 0.16, 0.3), true)
 	if app == "menu":
-		U.text(page, "2019", Vector3(0, 0.14, 0.004), 0.04)
+		U.text(page, "2019 • " + items.world.DAY_SHORT[items.world.weekday()], Vector3(0, 0.14, 0.004), 0.032)
 		var apps := [["Камера", "camera"], ["Фото", "photos"], ["Игра", "game"], ["Видео", "video"]]
 		for i in range(4):
 			_key(Vector3(-0.047 + (i % 2) * 0.094, 0.06 - (i / 2) * 0.09, 0.004), Vector2(0.082, 0.072), Color.from_hsv(i * 0.23, 0.65, 0.75), apps[i][0], show_app.bind(apps[i][1]))
-		_key(Vector3(0, -0.168, 0.004), Vector2(0.176, 0.032), Color(0.1, 0.55, 0.3), "Банк", show_app.bind("bank"))
+		_key(Vector3(-0.047, -0.168, 0.004), Vector2(0.082, 0.032), Color(0.1, 0.55, 0.3), "Банк", show_app.bind("bank"))
+		_key(Vector3(0.047, -0.168, 0.004), Vector2(0.082, 0.032), Color(0.3, 0.35, 0.6), "Неделя", show_app.bind("week"))
 		_key(Vector3(-0.047, -0.12, 0.004), Vector2(0.082, 0.05), Color(0.9, 0.55, 0.05), "Заказы", show_app.bind("orders"))
 		_key(Vector3(0.047, -0.12, 0.004), Vector2(0.082, 0.05), Color(0.6, 0.3, 0.8), "Стиль", show_app.bind("style"))
 		return
@@ -71,6 +72,12 @@ func show_app(name: String) -> void:
 			_key(Vector3(0.04, -0.065, 0.004), Vector2(0.1, 0.05), Color(0.15, 0.6, 0.25), "Принять", accept_order)
 	elif app == "bank":
 		_bank()
+	elif app == "week":
+		var today: int = items.world.weekday()
+		for i in range(7):
+			var line: String = "%s: %s" % [items.world.DAY_SHORT[i], "выходной" if i >= 5 else "школа или работа"]
+			var color := Color(1, 0.9, 0.3) if i == today else (Color(1, 0.6, 0.55) if i >= 5 else Color.WHITE)
+			U.text(page, ("▶ " if i == today else "") + line, Vector3(0, 0.145 - i * 0.04, 0.006), 0.017, color)
 	elif app == "camera":
 		_screen(view.get_texture())
 		_key(Vector3(0.03, -0.125, 0.004), Vector2(0.08, 0.035), Color(0.85, 0.2, 0.2), "Снимок", take_photo)

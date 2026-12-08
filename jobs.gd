@@ -39,6 +39,12 @@ func _board(pos: Vector3, title: String, kind: String, col: Color) -> void:
 	world.items.button(n, Vector3(0, 1.4, 0), Vector3(0.9, 0.25, 0.1), col, title, start.bind(kind))
 
 func start(kind: String) -> void:
+	if world.is_weekend():
+		FX.play(world, "no", world.player.global_position)
+		var note := U.text(world, "Выходной!\nРабота с понедельника по пятницу", world.player.camera.global_position - world.player.camera.global_basis.z, 0.07, Color(1, 0.9, 0.4))
+		note.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		get_tree().create_timer(3.0).timeout.connect(note.queue_free)
+		return
 	_clear()
 	active = kind
 	earned = 0

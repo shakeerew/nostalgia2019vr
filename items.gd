@@ -763,6 +763,9 @@ func receive_money(sum: int) -> void:
 			phone.show_app.call_deferred("bank")
 
 func start_job() -> void:
+	if world.is_weekend():
+		FX.play(self, "no", PICKUP + Vector3(0, 1, 0))
+		return
 	if not job.is_empty():
 		return
 	var index: int = randi() % world.drops.size()
@@ -780,7 +783,7 @@ func start_job() -> void:
 
 func job_text() -> String:
 	if job.is_empty():
-		return "Свободный заказ есть!"
+		return "Выходной!\nЗаказов нет" if world.is_weekend() else "Свободный заказ есть!"
 	var d: Dictionary = world.drops[job["drop"]]
 	return "%s\nОплата: %d ₽\n%s" % [d["name"], job["pay"], "Неси к двери" if job["picked"] else "Забери в пункте выдачи"]
 

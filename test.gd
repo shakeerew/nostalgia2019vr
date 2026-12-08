@@ -13,6 +13,7 @@ func run() -> void:
 	load("res://net.gd").room = "realtime:citest-game"
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
+	main.day_override = 0
 	await wait(30)
 	if "shots" in OS.get_cmdline_user_args():
 		await shots()
@@ -172,6 +173,59 @@ func logic() -> void:
 		assert(sample.font.has_char(ch.unicode_at(0)) or sample.font.fallbacks.any(func(f): return f.has_char(ch.unicode_at(0))))
 	sample.queue_free()
 	print("text ok")
+	# неделя и выходные
+	items.phones[0].show_app("week")
+	main.day_override = 5
+	main.jobs.start("snow")
+	assert(main.jobs.active == "")
+	items.start_job()
+	assert(items.job.is_empty())
+	main.school.start(0, false)
+	main.school.start_gym()
+	assert(main.school.lesson.is_empty() and main.school.gym.is_empty())
+	main.day_override = 0
+	print("week ok")
+	# урок, контрольная на пятёрку и физра
+	main.places.ride(main.school.rooms[0]["center"] + Vector3(0, 0.3, 0))
+	main.school.start(0, true)
+	var pocket: int = items.money
+	for q in range(5):
+		main.school.answer(0, main.school.lesson["options"].find(main.school.lesson["correct"]))
+	assert(main.school.lesson.is_empty() and items.money == pocket + 300)
+	main.school.start(0, false)
+	main.school.answer(0, main.school.lesson["options"].find(main.school.lesson["correct"]))
+	main.school.lesson["left"] = 0.05
+	await wait(20)
+	assert(main.school.lesson.is_empty())
+	main.places.ride(main.school.gym_parts["center"] + Vector3(0, 0.3, 0))
+	main.school.start_gym()
+	main.school.hit_target()
+	assert(main.school.gym["score"] == 1)
+	main.school.finish_gym()
+	print("school ok")
+	# разговоры: все ветки ведут в существующие узлы
+	for role in main.dialogs.TALKS:
+		for key in main.dialogs.TALKS[role]:
+			for reply in main.dialogs.TALKS[role][key][1]:
+				assert(reply[1] == "" or main.dialogs.TALKS[role].has(reply[1]))
+	for role in ["passerby", "worker", "seller", "teacher", "coach", "pupil", "cook"]:
+		var who: Dictionary = main.talkers.filter(func(t): return t["role"] == role)[0]
+		main.dialogs.open(who)
+		for key in main.dialogs.TALKS[role]:
+			main.dialogs.show_node(key)
+		main.dialogs.close()
+	print("dialogs ok ", main.talkers.size())
+	# порталы в школу и обратно
+	main.places.ride(main.school.HOME_PORTAL + Vector3(0, 0.3, 0))
+	main.school.portal_wait = 0.0
+	main.school._portals(0.1)
+	assert(main.player.global_position.z < -500)
+	main.places.ride(main.school.BACK_PORTAL + Vector3(0, 0.3, 0))
+	main.school.portal_wait = 0.0
+	main.school._portals(0.1)
+	assert(main.player.global_position.z > -20)
+	print("school portals ok")
+	main.places.ride(Vector3(0, 0.3, -8))
 	# голос: ADPCM-кодек сохраняет форму сигнала
 	var wave := PackedFloat32Array()
 	for i in range(1600):
@@ -337,6 +391,10 @@ func shots() -> void:
 		["tramp_b", Vector3(104, 24.5, 6), Vector3(103, 20.5, -5), 0.5],
 		["portal", Vector3(-170, 1.7, 42), Vector3(-170, 1.4, 50), 0.5],
 		["phone", Vector3(-2.5, 1.0, 1.25), Vector3(-2.5, 0.66, 0.7), 0.5],
+		["sch_out", Vector3(14, 6, -566), Vector3(0, 2, -590), 0.5],
+		["sch_class", Vector3(-21, 2.2, -609), Vector3(-21, 1.6, -617), 0.5],
+		["sch_gym", Vector3(-8, 3.5, -584), Vector3(-20, 1, -592), 0.5],
+		["sch_canteen", Vector3(7, 3.0, -585), Vector3(24, 0.8, -590), 0.5],
 		["window", Vector3(697, 35.6, -33), Vector3(705, 30, -60), 0.5],
 		["car", Vector3(4, 2.2, -5), Vector3(0, 0.6, -10), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
