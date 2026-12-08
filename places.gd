@@ -436,6 +436,19 @@ func _moscow() -> void:
 		for z in [-40.0, 10.0, 60.0]:
 			_skyscraper(c + Vector3(x, 0, z), 55.0 + (n * 19) % 60, glass[n % 4], n % 4)
 			n += 1
+	# вторая линия зданий и дальние кварталы
+	var extra: Array = []
+	for i in range(-3, 4):
+		extra.append(Vector3(i * 40.0, 0, -165))
+		extra.append(Vector3(i * 38.0 + 19.0, 0, -102))
+		if absf(i * 38.0 + 19.0) < 90:
+			extra.append(Vector3(i * 38.0 + 19.0, 0, 103))
+	for x in [-130.0, 130.0]:
+		for z in [-45.0, 5.0, 55.0, 105.0]:
+			extra.append(Vector3(x, 0, z))
+	for e in extra:
+		_skyscraper(c + e, 30.0 + (n * 17) % 55, glass[(n + 1) % 4], (n + 2) % 4)
+		n += 1
 	for i in range(5):
 		_enterable(c + Vector3(-60 + i * 30.0, 0, -35), 30.0 + i * 8.0, glass[i % 4], i)
 	# кафе, парк и живность
@@ -449,13 +462,19 @@ func _moscow() -> void:
 		world._table(cafe + Vector3(x, 0, 0.5))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 700
-	for k in range(160):
+	for k in range(330):
 		var q := c + Vector3(rng.randf_range(-170, 170), 0, rng.randf_range(-170, 170))
 		if absf(absf(q.z - c.z) - 75) < 7 or absf(absf(q.x - c.x) - 100) < 7 or (absf(q.z - c.z + 35) < 9 and absf(q.x - c.x) < 90):
 			continue
 		if absf(q.z - c.z) > 112 and absf(q.z - c.z) < 140 and rng.randf() < 0.7:
 			continue
-		if k % 3 == 0:
+		if extra.any(func(e): return absf(q.x - c.x - e.x) < 11 and absf(q.z - c.z - e.z) < 11):
+			continue
+		# входы башен, кафе и пункт курьера остаются свободными
+		var local := q - c
+		if (absf(local.x) < 70 and local.z > -32 and local.z < -20) or local.distance_to(Vector3(-6, 0, 11)) < 6 or local.distance_to(Vector3(55, 0, 33)) < 11:
+			continue
+		if k % 5 == 0:
 			world.bush(q, rng.randf_range(0.8, 1.5))
 		else:
 			world.tree(q, 1.0)

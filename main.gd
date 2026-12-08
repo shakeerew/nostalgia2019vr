@@ -567,7 +567,8 @@ func _electro(p: Vector3) -> void:
 		wall(p + Vector3(x, 0.4, -4.2), Vector3(2.0, 0.8, 0.9), Color(0.25, 0.28, 0.35))
 	Models.scooter(self, Color(0.95, 0.4, 0.1)).position = p + Vector3(5, 0, -4.2) + Vector3(-0.8, 0.8, 0)
 	Models.scooter(self, Color(0.15, 0.7, 0.9)).position = p + Vector3(5, 0, -4.2) + Vector3(0.8, 0.8, 0)
-	U.text(self, "Телефоны", p + Vector3(-4, 3.4, 6.6), 0.4, Color.WHITE, 180)
+	U.text(self, "NINTENDO SWITCH", p + Vector3(-4, 3.4, 6.6), 0.4, Color(1, 0.35, 0.3), 180)
+	U.text(self, "NINTENDO SWITCH", p + Vector3(-4, 2.0, -1.5), 0.25, Color(1, 0.35, 0.3), 180)
 	U.text(self, "VR шлемы", p + Vector3(0, 3.4, 6.6), 0.4, Color.WHITE, 180)
 	U.text(self, "Электросамокаты\nтриггер при езде = wheelie", p + Vector3(5, 3.4, 6.6), 0.3, Color.WHITE, 180)
 
@@ -628,9 +629,11 @@ func _ikea(p: Vector3) -> void:
 			st("cone", p + Vector3(x + 1.8, 1.7, z), Vector3(0.6, 0.4, 0.6), Color.WHITE, false, true)
 	wall(p + Vector3(0, 0.45, -5), Vector3(7, 0.9, 1.4), Color(0.9, 0.9, 0.92))
 	add_desk("ikea", p + Vector3(0, 0, -5), Vector3(0, 0, 1), 0.9, 1.4)
-	add_desk("ikea_f1", p + Vector3(-9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
+	add_desk("ikea_f1", p + Vector3(-4.6, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
 	add_desk("ikea_f3", p + Vector3(0, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
-	add_desk("ikea_f2", p + Vector3(9, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
+	add_desk("ikea_f2", p + Vector3(4.6, 0, 5), Vector3(0, 0, 1), 0.0, 0.0, false)
+	add_desk("ikea_switch", p + Vector3(-5, 0, -1), Vector3(0, 0, 1), 0.0, 0.0, false)
+	U.text(self, "NINTENDO SWITCH\nкупить здесь", p + Vector3(-5, 2.3, -1), 0.3, Color(1, 0.35, 0.3))
 	U.text(self, "Meta Quest 2  и  Meta Quest 3\nВозьми (grip) и поднеси к лицу", p + Vector3(0, 2.6, -5.4), 0.35)
 
 func _mall(p: Vector3) -> void:

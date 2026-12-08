@@ -121,7 +121,7 @@ func _pack(n: Node3D, shift := Vector3.ZERO) -> Array:
 
 func _my_pose() -> Dictionary:
 	# в VR-очках игрок улетает на 150 м вверх: друзьям показываем его на месте
-	var shift := Vector3(0, -150, 0) if items and items.game != "" else Vector3.ZERO
+	var shift: Vector3 = items.return_pos - player.global_position if items and items.game != "" else Vector3.ZERO
 	var pose := {"h": _pack(player.camera, shift), "l": _pack(player.hands[0]["model"], shift), "r": _pack(player.hands[1]["model"], shift)}
 	var held := ["", ""]
 	var curls := []
@@ -170,6 +170,8 @@ func _receive(raw: String) -> void:
 	elif event == "broadcast" and payload is Dictionary and payload.get("payload") is Dictionary:
 		if payload.get("event") == "voice":
 			_apply_voice(payload["payload"])
+		elif payload.get("event") == "money":
+			_apply_money(payload["payload"])
 		elif payload.get("event") == "take":
 			_apply_take(payload["payload"])
 		else:
@@ -292,6 +294,20 @@ func _show_car(other: Dictionary, entry: Array) -> void:
 func send_take(owner_id: String, look: String, pos: Vector3) -> void:
 	taken.append([look, pos, Time.get_ticks_msec() / 1000.0])
 	_send(room, "broadcast", {"type": "broadcast", "event": "take", "payload": {"id": my_id, "to": owner_id, "look": look, "p": [pos.x, pos.y, pos.z]}})
+
+func send_money(to: String, sum: int) -> bool:
+	if not joined or not others.has(to):
+		return false
+	_send(room, "broadcast", {"type": "broadcast", "event": "money", "payload": {"id": my_id, "to": to, "sum": sum}})
+	return true
+
+func _apply_money(data: Dictionary) -> void:
+	var sum = data.get("sum")
+	if data.get("to") != my_id or not items or not others.has(data.get("id")) or not (sum is float or sum is int):
+		return
+	if not is_finite(sum) or sum < 1 or sum > 1000:
+		return
+	items.receive_money(int(sum))
 
 func _apply_take(data: Dictionary) -> void:
 	if data.get("to") != my_id or not items or not data.get("look") is String or not data.get("p") is Array or data["p"].size() != 3:

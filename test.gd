@@ -67,6 +67,66 @@ func logic() -> void:
 				await wait(10)
 			items.shoot(main.player.hands[1])
 			items.stop_game()
+	# горилла-тэг в очках: заражение, а после снятия всё как было
+	var start: Vector3 = main.player.global_position
+	var turn: float = main.player.rotation.y
+	var money_before: int = items.money
+	var bag: int = items.backpack.size()
+	items.start_game(items.add_item("q3", Vector3(0, 1, 0)))
+	items.play_game("tag")
+	await create_timer(1.0).timeout
+	var game_map = items.arena
+	assert(not main.player.frozen and game_map.runners.size() == 6 and game_map.lava_count() >= 1)
+	await create_timer(5.0).timeout
+	assert(game_map.lava_count() >= 2)
+	print("infection spreads ", game_map.lava_count())
+	for g in game_map.runners:
+		game_map.infect(g)
+	game_map.infect_me()
+	assert(game_map.rounds == 1)
+	game_map.new_round()
+	assert(game_map.lava_count() == 1 and not game_map.me_lava)
+	main.player.rotate_y(1.0)
+	items.show_menu()
+	assert(items.arena == null and main.player.frozen)
+	items.stop_game()
+	assert(main.player.global_position.distance_to(start) < 0.5 and is_equal_approx(main.player.rotation.y, turn))
+	assert(items.money == money_before and items.backpack.size() == bag)
+	print("arena ok")
+	# банк без друзей онлайн не списывает деньги
+	var had: int = items.money
+	assert(not items.transfer("nobody", 100) and items.money == had)
+	items.phones[0].show_app("bank")
+	# курьер: взял посылку, отнёс, получил деньги
+	main.jobs.start("courier")
+	assert(main.jobs.targets.size() == 4)
+	var pack: Dictionary = main.jobs.targets[0]
+	main.jobs.carried = pack
+	main.jobs.carry_hand = main.player.hands[1]
+	var hand_model: Node3D = main.player.hands[1]["model"]
+	hand_model.global_position = pack["drop"] + Vector3(0, 1.0, 0)
+	pack["drop"] = main.player.fingertip(main.player.hands[1])
+	main.jobs._process(0.1)
+	assert(items.money > had and main.jobs.targets.size() == 3)
+	print("courier ok")
+	main.jobs._clear()
+	# перед кнопками касс нет препятствий
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var blocked := 0
+	var checked := 0
+	for b in items.buttons:
+		if not is_instance_valid(b["node"]) or b["action"].get_method() != "buy":
+			continue
+		var node: Node3D = b["node"]
+		var out: Vector3 = node.global_basis.z.normalized()
+		var q := PhysicsRayQueryParameters3D.create(node.global_position + out * 0.8, node.global_position + out * 0.03, 5)
+		var hit := space.intersect_ray(q)
+		checked += 1
+		if hit:
+			blocked += 1
+			print("BLOCKED ", node.global_position, " by ", hit.collider.get_path())
+	print("kiosk buttons ", checked, " blocked ", blocked)
+	assert(blocked == 0)
 	# голос: ADPCM-кодек сохраняет форму сигнала
 	var wave := PackedFloat32Array()
 	for i in range(1600):
@@ -221,6 +281,8 @@ func shots() -> void:
 		["park", Vector3(150, 6, -1), Vector3(150, 0, 12), 0.5],
 		["airport", Vector3(-150, 8, 34), Vector3(-171, 2, 52), 0.5],
 		["moscow", Vector3(700, 5, 20), Vector3(700, 22, -45), 0.45],
+		["courier_city", Vector3(694, 2.2, 15), Vector3(694, 0.8, 8), 0.5],
+		["kiosk_ikea", Vector3(18, 2.0, -20.5), Vector3(18, 0.7, -24), 0.5],
 		["window", Vector3(697, 35.6, -33), Vector3(705, 30, -60), 0.5],
 		["car", Vector3(4, 2.2, -5), Vector3(0, 0.6, -10), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]

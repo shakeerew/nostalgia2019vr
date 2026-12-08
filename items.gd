@@ -5,8 +5,9 @@ const Player = preload("res://player.gd")
 const Models = preload("res://models.gd")
 const Phone = preload("res://phone.gd")
 const FX = preload("res://fx.gd")
+const Arena = preload("res://arena.gd")
 const NAMES := {"tag": "Горилла-тэг", "banana": "Бананы", "shooter": "Тир", "boxing": "Бокс", "bubbles": "Пузыри", "snow": "Снежинки"}
-const LIBRARY := {"q1": ["banana", "bubbles", "tag"], "q2": ["tag", "banana", "shooter", "bubbles"], "q3": ["tag", "banana", "shooter", "boxing", "bubbles", "snow"]}
+const LIBRARY := {"q1": ["tag", "banana", "bubbles"], "q2": ["tag", "banana", "shooter", "bubbles"], "q3": ["tag", "banana", "shooter", "boxing", "bubbles", "snow"]}
 const FURNITURE_SIZE := {"sofa": Vector3(1.7, 0.7, 0.8), "chair": Vector3(0.5, 0.9, 0.45), "table": Vector3(1.1, 0.6, 0.8), "lamp": Vector3(0.35, 1.2, 0.35),
 	"shelf": Vector3(0.9, 1.4, 0.3), "bed": Vector3(1.1, 0.4, 1.9), "plant": Vector3(0.35, 0.7, 0.35), "tv": Vector3(1.1, 0.7, 0.2),
 	"sink": Vector3(0.7, 0.9, 0.45), "toilet": Vector3(0.4, 0.55, 0.6), "bath": Vector3(0.8, 0.5, 1.7), "fridge": Vector3(0.7, 1.7, 0.65)}
@@ -34,6 +35,10 @@ var mole := 0
 var mole_score := 0
 
 var game := ""
+var arena: Node3D
+var menu_spot := Vector3.ZERO
+var menu_turn := 0.0
+var dome: Node3D
 var game_root: Node3D
 var game_things: Array = []
 var game_label: Label3D
@@ -241,7 +246,9 @@ func start_game(item: Dictionary) -> void:
 	game_root = U.node(self)
 	game_root.global_position = player.camera.global_position
 	game_root.rotation.y = player.camera.global_rotation.y
-	var dome := U.part(game_root, "ball", Vector3.ZERO, Vector3.ONE * 9, Color(0.05, 0.03, 0.16), true)
+	menu_spot = player.global_position
+	menu_turn = player.rotation.y
+	dome = U.part(game_root, "ball", Vector3.ZERO, Vector3.ONE * 9, Color(0.05, 0.03, 0.16), true)
 	var m: StandardMaterial3D = dome.material_override.duplicate()
 	m.cull_mode = BaseMaterial3D.CULL_FRONT
 	dome.material_override = m
@@ -252,6 +259,15 @@ func start_game(item: Dictionary) -> void:
 	FX.play(self, "boot", game_root.global_position)
 
 func _clear_game() -> void:
+	if arena != null:
+		# из большой игры возвращаемся на место меню
+		arena = null
+		player.reset_motion()
+		player.frozen = true
+		player.rotation.y = menu_turn  # повороты внутри игры не переносятся в город
+		player.global_position = menu_spot
+		dome.visible = true
+		game_label.visible = true
 	for n in menu_nodes + game_things:
 		if is_instance_valid(n):
 			game_root.remove_child(n)
@@ -286,12 +302,7 @@ func play_game(kind: String) -> void:
 	game = kind
 	score = 0
 	if kind == "tag":
-		for i in range(4):
-			var g := U.gorilla(game_root, Color.from_hsv(i * 0.22, 0.6, 0.8))
-			g["root"].set_meta("a", i * 1.6)
-			g["root"].set_meta("r", 1.2 + i * 0.3)
-			game_things.append(g["root"])
-		_score(0)
+		_open_arena()
 		return
 	var colors := {"banana": Color(1, 0.85, 0.1), "shooter": Color(1, 0.2, 0.25), "boxing": Color(0.15, 0.8, 1), "bubbles": Color(0.5, 0.9, 1, 0.55), "snow": Color.WHITE}
 	for i in range(5):
@@ -302,6 +313,19 @@ func play_game(kind: String) -> void:
 		game_things.append(t)
 		_respawn(t)
 	_score(0)
+
+func _open_arena() -> void:
+	dome.visible = false
+	game_label.visible = false
+	arena = Arena.new()
+	arena.items = self
+	arena.player = player
+	game_root.add_child(arena)
+	arena.global_transform = Transform3D(Basis.IDENTITY, player.camera.global_position + Vector3(0, -0.8, 0))
+	arena.build()
+	game_things.append(arena)
+	player.reset_motion()
+	player.frozen = false
 
 func _respawn(t: Node3D) -> void:
 	if game == "banana" or game == "snow":
@@ -344,20 +368,10 @@ func _play(delta: float) -> void:
 		else:
 			show_menu()
 		return
+	if arena != null:
+		arena.update(delta)
+		return
 	for t in game_things:
-		if game == "tag":
-			var a: float = t.get_meta("a") + delta * (0.8 + t.get_meta("r") * 0.3)
-			t.set_meta("a", a)
-			var r: float = t.get_meta("r")
-			t.position = Vector3(cos(a) * r, -0.3 + sin(a * 2.0) * 0.25, sin(a) * r)
-			t.rotation.y = -a + PI
-			for h in player.hands:
-				if t.global_position.distance_to(player.fingertip(h)) < 0.3:
-					player.buzz(h, 0.8, 0.1)
-					FX.play(self, "coin", t.global_position, -6.0)
-					_score(1)
-					t.set_meta("r", randf_range(1.0, 2.4))
-			continue
 		if game == "banana":
 			t.position.y -= 0.45 * delta
 		elif game == "snow":
@@ -608,6 +622,8 @@ func _shops() -> void:
 	_stand_at("Спиннеры и слаймы", [["Спиннер", 150, "spinner"]])
 	_stand_at("Продукты 24", [["Мандарин", 40, "fruit"]])
 	_stand_at("Электроника", [["Телефон розовый", 800, "phone"], ["Телефон синий", 1200, "phone_blue"], ["Телефон золотой", 3000, "phone_gold"]], 0.6)
+	_stand_at("el_phones", [["Nintendo Switch", 1500, "switch"]], 0.6)
+	_stand_at("ikea_switch", [["Nintendo Switch", 1500, "switch"]], 0.9)
 	_stand_at("el_vr", [["Quest 1", 600, "q1"], ["Quest 2", 1200, "q2"], ["Quest 3", 2500, "q3"]], 0.6)
 	_stand_at("el_scooter", [["Электросамокат оранж.", 900, "scooter_1"], ["Электросамокат голубой", 1100, "scooter_2"]], 0.6)
 	_stand_at("Автосалон", [["Красная машина", 2000, "car_red"], ["Синяя машина", 3500, "car_blue"], ["Спорткар", 6000, "car_gold"], ["Внедорожник", 8000, "car_black"]])
@@ -646,32 +662,32 @@ func _stand_at(key: String, goods: Array, dist := -1.0) -> void:
 func _stand(pos: Vector3, goods: Array, yaw := 0.0, d := Vector3.ZERO) -> void:
 	var n := U.node(self, pos)
 	n.rotation.y = yaw
-	var steel := Color(0.62, 0.64, 0.7)
 	var dark := Color(0.12, 0.13, 0.16)
-	var h := goods.size() * 0.18 + 0.12
-	# основание, стойка и экранный блок кассы самообслуживания
-	U.part(n, "box", Vector3(0, -0.63, -0.04), Vector3(0.56, 0.04, 0.5), dark)
-	U.part(n, "box", Vector3(0, -0.3, -0.08), Vector3(0.14, 0.7, 0.1), steel)
-	U.part(n, "box", Vector3(0, 0.12 - goods.size() * 0.04, -0.09), Vector3(0.74, h + 0.1, 0.1), dark)
-	U.part(n, "box", Vector3(0, 0.12 - goods.size() * 0.04, -0.04), Vector3(0.68, h, 0.01), Color(0.05, 0.2, 0.45), true)
-	U.part(n, "box", Vector3(0, 0.2 + goods.size() * 0.1, -0.09), Vector3(0.74, 0.05, 0.1), Color(0.85, 0.15, 0.15))
-	U.part(n, "ball", Vector3(0.3, 0.27 + goods.size() * 0.1, -0.09), Vector3.ONE * 0.04, Color(0.2, 1, 0.4), true)
-	# сканер, терминал оплаты, принтер чека и корзина
-	U.part(n, "box", Vector3(0.22, -0.2, 0.02), Vector3(0.22, 0.03, 0.2), dark)
-	U.part(n, "box", Vector3(0.22, -0.185, 0.02), Vector3(0.16, 0.005, 0.12), Color(1, 0.15, 0.1), true)
-	U.part(n, "box", Vector3(-0.22, -0.15, 0.0), Vector3(0.16, 0.12, 0.1), steel).rotation.x = -0.4
-	U.part(n, "box", Vector3(-0.22, -0.15, 0.05), Vector3(0.1, 0.06, 0.01), Color(0.2, 0.9, 0.4), true)
-	U.part(n, "box", Vector3(0, -0.25, 0.02), Vector3(0.12, 0.06, 0.16), Color(0.9, 0.9, 0.92))
-	U.part(n, "box", Vector3(0, -0.35, 0.18), Vector3(0.5, 0.03, 0.32), Color(0.7, 0.72, 0.78))
-	U.text(n, "САМООБСЛУЖИВАНИЕ", Vector3(0, 0.27 + goods.size() * 0.04, 0.0), 0.05, Color.WHITE)
+	# плоский экран: товары в две колонки, перед кнопками ничего нет
+	var columns := 1 if goods.size() <= 3 else 2
+	var rows := ceili(goods.size() / float(columns))
+	var width := 0.56 if columns == 1 else 1.0
+	var top := 0.53
+	var bottom := top - 0.09 - rows * 0.19
+	U.part(n, "box", Vector3(0, (top + bottom) / 2, -0.07), Vector3(width, top - bottom, 0.05), dark)
+	U.part(n, "box", Vector3(0, top + 0.025, -0.07), Vector3(width, 0.05, 0.055), Color(0.1, 0.6, 0.35))
+	U.part(n, "box", Vector3(0, (bottom - 0.65) / 2, -0.1), Vector3(0.12, bottom + 0.65, 0.07), Color(0.62, 0.64, 0.7))
+	U.part(n, "box", Vector3(0, -0.63, -0.1), Vector3(0.5, 0.04, 0.35), dark)
+	U.text(n, "КАССА: нажми на товар", Vector3(0, top - 0.04, -0.04), 0.04, Color.WHITE)
 	for i in range(goods.size()):
-		button(n, Vector3(0, 0.2 - i * 0.17 - goods.size() * 0.02 + 0.06, 0.0), Vector3(0.6, 0.14, 0.05), Color(0.15, 0.45, 0.8), "%s  %d ₽" % [goods[i][0], goods[i][1]], buy.bind(goods[i][2], goods[i][1], pos, d))
+		var x := 0.0 if columns == 1 else -0.245 + (i % columns) * 0.49
+		var y := top - 0.18 - (i / columns) * 0.19
+		var b := button(n, Vector3(x, y, -0.02), Vector3(0.46, 0.16, 0.04), Color(0.15, 0.4, 0.75), "", buy.bind(goods[i][2], goods[i][1], pos, d))
+		var words: String = goods[i][0]
+		U.text(b, words, Vector3(0, 0.025, 0.022), minf(0.04, 0.72 / maxi(words.length(), 1)))
+		U.text(b, "%d ₽" % goods[i][1], Vector3(0, -0.038, 0.022), 0.04, Color(1, 0.9, 0.4))
+	# корпус не выступает вперёд за кнопки, иначе рука упирается раньше нажатия
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(0.6, 1.3, 0.35)
+	shape.size = Vector3(0.5, 1.2, 0.08)
 	cs.shape = shape
-	cs.position = Vector3(0, -0.0, -0.05)
+	cs.position = Vector3(0, -0.05, -0.11)
 	body.add_child(cs)
 	body.collision_layer = 1
 	n.add_child(body)
@@ -727,6 +743,24 @@ func open_box(item: Dictionary) -> void:
 	var pos: Vector3 = item["node"].global_position + Vector3(0, 0.3, 0)
 	FX.play(self, "open", pos)
 	add_item(kind, pos)
+
+# перевод другу: деньги списываются, только если сообщение ушло в сеть
+func transfer(id: String, sum: int) -> bool:
+	if sum <= 0 or money < sum or net == null or not net.send_money(id, sum):
+		FX.play(self, "no", player.camera.global_position)
+		return false
+	money -= sum
+	_save()
+	return true
+
+func receive_money(sum: int) -> void:
+	money += sum
+	FX.play(self, "coin", player.camera.global_position)
+	_save()
+	for phone in phones:
+		if phone.app == "bank":
+			phone.bank_note = "Получено %d ₽" % sum
+			phone.show_app.call_deferred("bank")
 
 func start_job() -> void:
 	if not job.is_empty():
@@ -887,7 +921,7 @@ func _unlock_house() -> void:
 func _economy(delta: float) -> void:
 	var left: Node3D = player.hands[0]["model"]
 	wallet.global_position = left.global_position + Vector3(0, 0.11, 0)
-	wallet.text = "%d ₽\nрюкзак: %d" % [money, backpack.size()]
+	wallet.text = "рюкзак: %d" % backpack.size() if not backpack.is_empty() else ""
 	if drive != null:
 		var right: Vector2 = player.hands[1]["grip"].get_vector2("primary")
 		var lstick: Vector2 = player.hands[0]["grip"].get_vector2("primary")

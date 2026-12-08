@@ -1,5 +1,5 @@
 extends Node3D
-# Дополнительные работы: уборка снега, грузчик (в городе), мойщик окон (Москва-Сити).
+# Дополнительные работы: уборка снега, грузчик (в городе), курьер (Москва-Сити).
 const U = preload("res://u.gd")
 const FX = preload("res://fx.gd")
 const CITY := Vector3(700, 0, 0)
@@ -10,15 +10,18 @@ var carried: Dictionary = {}
 var drop_zone := Vector3.ZERO
 var hud: Label3D
 var earned := 0
+var carry_hand: Dictionary = {}
+var beacon: Node3D
+const COURIER_START := CITY + Vector3(-6, 0, 10)
+# входы пяти башен и кафе
+const COURIER_DROPS := [Vector3(-60, 0, -27), Vector3(-30, 0, -27), Vector3(0, 0, -27), Vector3(30, 0, -27), Vector3(60, 0, -27), Vector3(55, 0, 37)]
 
 func build() -> void:
 	_board(Vector3(-52, 0, -4), "Уборка снега", "snow", Color(0.5, 0.75, 1.0))
 	_board(Vector3(-49, 0, -4), "Грузчик", "load", Color(0.9, 0.6, 0.2))
-	_board(CITY + Vector3(-6, 0, 12), "Мойщик окон", "wash", Color(0.3, 0.8, 0.8))
-	# фасад-стенд для мойки окон в Москва-Сити
-	var f := CITY + Vector3(0, 0, 20)
-	world.wall(f + Vector3(0, 5, 1), Vector3(14, 10, 0.4), Color(0.3, 0.4, 0.55))
-	U.text(world, "ФАСАД: мой окна", f + Vector3(0, 10.6, 0), 0.7, Color(1, 0.9, 0.4), 180)
+	_board(CITY + Vector3(-6, 0, 12), "Курьер", "courier", Color(0.2, 0.75, 0.35))
+	world.wall(COURIER_START + Vector3(0, 0.25, 0), Vector3(1.6, 0.5, 0.8), Color(0.2, 0.55, 0.3), "wood")
+	U.text(world, "КУРЬЕР: возьми посылку рукой\nи неси к зелёному лучу", COURIER_START + Vector3(0, 2.3, 0), 0.2, Color(0.7, 1, 0.7))
 	# склад грузчика: поддон с коробками и кузов грузовика
 	var s := Vector3(-44, 0, -10)
 	world.wall(s + Vector3(0, 0.1, 0), Vector3(3, 0.2, 3), Color(0.5, 0.35, 0.2), "wood")
@@ -55,13 +58,16 @@ func start(kind: String) -> void:
 			U.part(n, "box", Vector3(0, 0.201, 0), Vector3(0.12, 0.01, 0.52), Color(0.9, 0.85, 0.7))
 			targets.append({"node": n, "pay": 50, "top": p})
 		drop_zone = Vector3(-36, 1.4, -10)
-	elif kind == "wash":
-		var f := CITY + Vector3(0, 0, 20)
-		for i in range(8):
-			var p := f + Vector3(-5.25 + (i % 4) * 3.5, 3.0 + (i / 4) * 4.0, -1.0)
+	elif kind == "courier":
+		var order := range(COURIER_DROPS.size())
+		order.shuffle()
+		for i in range(4):
+			var p := COURIER_START + Vector3(-0.5 + i * 0.34, 0.65, 0)
 			var n := U.node(world, p)
-			U.part(n, "box", Vector3.ZERO, Vector3(2.6, 2.6, 0.08), Color(0.4, 0.35, 0.28), true)
-			targets.append({"node": n, "pay": 60, "top": p})
+			U.part(n, "box", Vector3.ZERO, Vector3(0.3, 0.26, 0.3), Color(0.2, 0.65, 0.3))
+			U.part(n, "box", Vector3(0, 0.131, 0), Vector3(0.08, 0.01, 0.31), Color.WHITE)
+			var drop: Vector3 = CITY + COURIER_DROPS[order[i]]
+			targets.append({"node": n, "pay": 90 + int(p.distance_to(drop)), "top": p, "drop": drop})
 	FX.play(world, "coin", world.player.global_position)
 
 func _clear() -> void:
@@ -70,12 +76,13 @@ func _clear() -> void:
 			t["node"].queue_free()
 	targets.clear()
 	carried = {}
+	_hide_beacon()
 	active = ""
 
 func status() -> String:
 	if active == "":
 		return ""
-	return "Работа: %s\nОсталось: %d  Заработано: %d ₽" % [{"snow": "уборка снега", "load": "грузчик", "wash": "мойка окон"}[active], targets.size(), earned]
+	return "Работа: %s\nОсталось: %d  Заработано: %d ₽" % [{"snow": "уборка снега", "load": "грузчик", "courier": "курьер"}[active], targets.size(), earned]
 
 func _pay(amount: int, at: Vector3) -> void:
 	world.items.money += amount
@@ -86,30 +93,51 @@ func _process(delta: float) -> void:
 	if active == "" or world.player == null:
 		return
 	var pl = world.player
-	for h in pl.hands:
-		var tip: Vector3 = pl.fingertip(h)
-		if active == "load":
-			if carried.is_empty():
-				for t in targets:
-					if t["node"].global_position.distance_to(tip) < 0.35:
-						carried = t
-						break
-			else:
-				carried["node"].global_position = tip
-				if tip.distance_to(drop_zone) < 1.6 and not (Input.is_action_pressed("ui_cancel") and false):
-					targets.erase(carried)
-					carried["node"].queue_free()
-					_pay(carried["pay"], tip)
-					pl.buzz(h, 0.6, 0.1)
-					carried = {}
-		else:
+	if active == "snow":
+		for h in pl.hands:
+			var tip: Vector3 = pl.fingertip(h)
 			for t in targets.duplicate():
-				var reach := 0.9 if active == "snow" else 1.3
-				if t["node"].global_position.distance_to(tip) < reach and (active == "wash" or tip.y < 1.3 or true):
+				if t["node"].global_position.distance_to(tip) < 0.9:
 					targets.erase(t)
 					t["node"].queue_free()
 					_pay(t["pay"], tip)
 					pl.buzz(h, 0.5, 0.08)
+	elif carried.is_empty():
+		for h in pl.hands:
+			var tip: Vector3 = pl.fingertip(h)
+			for t in targets:
+				if t["node"].global_position.distance_to(tip) < 0.35:
+					carried = t
+					carry_hand = h
+					if active == "courier":
+						_show_beacon(t["drop"])
+					break
+			if not carried.is_empty():
+				break
+	else:
+		var tip: Vector3 = pl.fingertip(carry_hand)
+		carried["node"].global_position = tip
+		var done := tip.distance_to(drop_zone) < 1.6
+		if active == "courier":
+			done = Vector2(tip.x - carried["drop"].x, tip.z - carried["drop"].z).length() < 2.0 and tip.y < 3.0
+		if done:
+			targets.erase(carried)
+			carried["node"].queue_free()
+			_pay(carried["pay"], tip)
+			pl.buzz(carry_hand, 0.6, 0.1)
+			carried = {}
+			_hide_beacon()
 	if targets.is_empty() and active != "":
 		_pay(100, pl.global_position)
 		active = ""
+
+func _show_beacon(at: Vector3) -> void:
+	_hide_beacon()
+	beacon = U.node(world, at)
+	U.part(beacon, "cyl", Vector3(0, 14, 0), Vector3(0.35, 24, 0.35), Color(0.2, 1, 0.4, 0.4), true)
+	U.text(beacon, "ДОСТАВЬ СЮДА", Vector3(0, 2.6, 0), 0.3, Color(0.7, 1, 0.7)).billboard = BaseMaterial3D.BILLBOARD_ENABLED
+
+func _hide_beacon() -> void:
+	if is_instance_valid(beacon):
+		beacon.queue_free()
+	beacon = null

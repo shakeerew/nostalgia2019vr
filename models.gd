@@ -61,7 +61,8 @@ static func build(look: String, parent: Node) -> Node3D:
 		var lid := U.node(n, Vector3(0, 0.1, -0.13))
 		lid.name = "Lid"
 		U.part(lid, "box", Vector3(0, 0.015, 0.13), Vector3(0.35, 0.03, 0.27), Color(0.2, 0.4, 0.9))
-		U.text(n, {"box_q1": "Oculus Quest 1", "box_q2": "Meta Quest 2", "box_q3": "Meta Quest 3"}[look] + "\nдержи и жми триггер", Vector3(0, 0, 0.135), 0.032, Color.BLACK)
+		_picture(n, look, Vector3(0, 0, 0.1315), 0.0)
+		_picture(lid, look, Vector3(0, 0.0305, 0.13), -PI / 2)
 	# мебель: начало координат на высоте half(look) над полом
 	elif look == "sofa":
 		var c := Color(0.2, 0.55, 0.55)
@@ -219,3 +220,19 @@ static func owned(kind: String, parent: Node) -> Node3D:
 	var n := U.node(parent)
 	car_variant(n, CAR_COLORS.get(kind, Color.GRAY), CAR_STYLES.get(kind, 0), true)
 	return n
+
+# картинка на коробке (рисуется tools/make_boxes.py)
+static func _picture(parent: Node3D, look: String, pos: Vector3, tilt: float) -> void:
+	var path := "res://art/%s.png" % look
+	var q := MeshInstance3D.new()
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(0.33, 0.195) if tilt == 0.0 else Vector2(0.34, 0.2)
+	q.mesh = mesh
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if ResourceLoader.exists(path):
+		m.albedo_texture = load(path)
+	q.material_override = m
+	q.position = pos
+	q.rotation.x = tilt
+	parent.add_child(q)
