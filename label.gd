@@ -21,9 +21,18 @@ func _ready() -> void:
 	back.rotation.y = PI
 	back.double_sided = false
 	add_child(back)
-	_process(0.0)
+	_sync()
 
-func _process(_delta: float) -> void:
+var wait := randf() * 0.3
+
+func _process(delta: float) -> void:
+	wait -= delta
+	if wait > 0.0:
+		return
+	wait = 0.25  # надписей сотни, поэтому сверяем копию четыре раза в секунду
+	_sync()
+
+func _sync() -> void:
 	# у «билбордов» задней стороны нет: они всегда повёрнуты к игроку
 	back.visible = billboard == BaseMaterial3D.BILLBOARD_DISABLED
 	for key in ["text", "font", "font_size", "outline_size", "pixel_size", "modulate", "alpha_cut", "visibility_range_end", "no_depth_test", "render_priority"]:

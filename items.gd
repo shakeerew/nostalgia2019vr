@@ -557,24 +557,28 @@ func _fall(delta: float) -> void:
 			item["vel"] = Vector3.ZERO
 
 func _touch_buttons(delta: float) -> void:
+	var stale := false
 	press_wait = maxf(press_wait - delta, 0.0)
 	for i in range(2):
 		var h: Dictionary = player.hands[i]
 		var touched = null
 		var tip := player.fingertip(h)
 		var held_phone: bool = h["held"] != null and h["held"]["kind"] == "phone"
-		for b in buttons.duplicate():
+		for b in buttons:
 			if not is_instance_valid(b["node"]):
-				buttons.erase(b)
+				stale = true
 				continue
 			var node: Node3D = b["node"]
-			if held_phone or not node.is_visible_in_tree() or b["vr"] != (game != ""):
+			if held_phone or b["vr"] != (game != "") or node.global_position.distance_squared_to(tip) > 4.0 or not node.is_visible_in_tree():
 				continue
 			var local := node.to_local(tip)
 			var half: Vector3 = b["half"]
 			if absf(local.x) < half.x and absf(local.y) < half.y and absf(local.z) < half.z:
 				touched = b
 				break
+		if stale:
+			buttons = buttons.filter(func(b): return is_instance_valid(b["node"]))
+			stale = false
 		if touched == null:
 			away[i] += delta
 			if away[i] > 0.12:
@@ -763,9 +767,6 @@ func receive_money(sum: int) -> void:
 			phone.show_app.call_deferred("bank")
 
 func start_job() -> void:
-	if world.is_weekend():
-		FX.play(self, "no", PICKUP + Vector3(0, 1, 0))
-		return
 	if not job.is_empty():
 		return
 	var index: int = randi() % world.drops.size()
@@ -783,7 +784,7 @@ func start_job() -> void:
 
 func job_text() -> String:
 	if job.is_empty():
-		return "Выходной!\nЗаказов нет" if world.is_weekend() else "Свободный заказ есть!"
+		return "Свободный заказ есть!" + ("\n(выходной: по желанию)" if world.is_weekend() else "")
 	var d: Dictionary = world.drops[job["drop"]]
 	return "%s\nОплата: %d ₽\n%s" % [d["name"], job["pay"], "Неси к двери" if job["picked"] else "Забери в пункте выдачи"]
 

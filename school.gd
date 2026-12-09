@@ -1,46 +1,84 @@
 extends Node3D
-# Школа: четыре класса, физра, столовая с буфетом, магазин учебников.
-# Уроки идут 1 минуту, по выходным школа закрыта.
+# Школа стоит в городе (за воротами на севере): четыре кабинета по три предмета, физра, столовая, магазин учебников.
+# Уроки идут 1 минуту, отвечать можно за партой. Школа открыта всегда, учиться по желанию.
 const U = preload("res://u.gd")
 const FX = preload("res://fx.gd")
 const Models = preload("res://models.gd")
-const AT := Vector3(0, 0, -600)
-const HOME_PORTAL := Vector3(9, 0, -5.5)
-const BACK_PORTAL := Vector3(0, 0, -575)
+const AT := Vector3(0, 0, -180)
+const ROOM_NAMES := ["Кабинет 1: точные науки", "Кабинет 2: гуманитарный", "Кабинет 3: языки и искусство", "Кабинет 4: природа"]
+const ROOM_BOOKS := ["book_math", "book_rus", "book_eng", "book_world"]
 const LESSON := 60.0
-# предмет: название, учебник, вопросы [вопрос, правильный, неверный, неверный]
+# предмет: [название, кабинет, вопросы [вопрос, правильный, неверный, неверный]]
 const SUBJECTS := [
-	["Математика", "book_math", [["7 × 8 = ?", "56", "54", "64"], ["45 + 38 = ?", "83", "73", "85"], ["100 − 37 = ?", "63", "73", "67"], ["72 : 9 = ?", "8", "9", "7"], ["Сторон у треугольника?", "3", "4", "5"], ["6 × 6 = ?", "36", "32", "42"], ["Половина от 90?", "45", "40", "55"], ["15 × 3 = ?", "45", "35", "55"]]],
-	["Русский язык", "book_rus", [["Как правильно?", "жи-ши с И", "жы-шы с Ы", "как угодно"], ["Что обозначает глагол?", "действие", "предмет", "признак"], ["Как правильно?", "собака", "сабака", "собока"], ["Гласных букв в слове «школа»?", "2", "3", "1"], ["Что в конце вопроса?", "знак ?", "точка", "запятая"], ["«Красный» это...", "прилагательное", "глагол", "существительное"], ["Как правильно?", "чаща", "чящя", "чяща"]]],
-	["Английский", "book_eng", [["Cat это...", "кошка", "собака", "мышь"], ["«Школа» по-английски?", "school", "shop", "house"], ["Red это...", "красный", "синий", "зелёный"], ["«Привет» по-английски?", "hello", "bye", "sorry"], ["Winter это...", "зима", "лето", "весна"], ["Five это...", "пять", "четыре", "девять"], ["«Друг» по-английски?", "friend", "family", "teacher"]]],
-	["Окружающий мир", "book_world", [["Столица России?", "Москва", "Казань", "Сочи"], ["Когда лёд тает?", "в тепле", "в мороз", "никогда"], ["Сколько месяцев в году?", "12", "10", "14"], ["Кто даёт молоко?", "корова", "курица", "рыба"], ["Ближайшая к нам звезда?", "Солнце", "Луна", "Марс"], ["Откуда восходит солнце?", "с востока", "с запада", "с севера"], ["Планета, где мы живём?", "Земля", "Венера", "Юпитер"]]]]
+	["Математика", 0, [["7 × 8 = ?", "56", "54", "64"], ["45 + 38 = ?", "83", "73", "85"], ["100 − 37 = ?", "63", "73", "67"], ["72 : 9 = ?", "8", "9", "7"], ["Сторон у треугольника?", "3", "4", "5"], ["6 × 6 = ?", "36", "32", "42"], ["Половина от 90?", "45", "40", "55"], ["15 × 3 = ?", "45", "35", "55"]]],
+	["Вероятность и статистика", 0, [["Сколько исходов у монеты?", "2", "3", "1"], ["Сколько граней у кубика?", "6", "4", "8"], ["Среднее для 2 и 4?", "3", "2", "6"], ["Среднее для 1, 2, 3?", "2", "3", "6"], ["Чаще всего в наборе 2, 3, 3, 5?", "3", "2", "5"], ["Вероятность невозможного события?", "0", "1", "2"], ["Вероятность достоверного события?", "1", "0", "100"], ["3 красных шара и 1 синий. Чего больше?", "красных", "синих", "поровну"]]],
+	["Информатика", 0, [["Чем вводят текст?", "клавиатурой", "монитором", "колонками"], ["Мышка это...", "устройство ввода", "экран", "принтер"], ["Сколько бит в байте?", "8", "4", "16"], ["«Мозг» компьютера?", "процессор", "монитор", "коврик"], ["Файл .txt это...", "текст", "картинка", "музыка"], ["Wi-Fi это...", "беспроводная сеть", "игра", "браузер"], ["Зачем нужен пароль?", "для защиты", "для красоты", "для игры"]]],
+	["Русский язык", 1, [["Как правильно?", "жи-ши с И", "жы-шы с Ы", "как угодно"], ["Что обозначает глагол?", "действие", "предмет", "признак"], ["Как правильно?", "собака", "сабака", "собока"], ["Гласных букв в слове «школа»?", "2", "3", "1"], ["Что в конце вопроса?", "знак ?", "точка", "запятая"], ["«Красный» это...", "прилагательное", "глагол", "существительное"], ["Как правильно?", "чаща", "чящя", "чяща"]]],
+	["Литература", 1, [["Кто написал «Сказку о рыбаке и рыбке»?", "Пушкин", "Чехов", "Гоголь"], ["Кто автор «Мойдодыра»?", "Чуковский", "Маршак", "Барто"], ["Кто написал «Муму»?", "Тургенев", "Толстой", "Пушкин"], ["Автор «Каштанки»?", "Чехов", "Лермонтов", "Некрасов"], ["Кто написал «Золотой ключик»?", "А. Толстой", "Пушкин", "Пришвин"], ["Автор «Дяди Стёпы»?", "Михалков", "Чуковский", "Пушкин"], ["«Три медведя» это...", "сказка", "песня", "стихотворение"]]],
+	["История", 1, [["Первый космонавт?", "Гагарин", "Титов", "Леонов"], ["В каком году полёт Гагарина?", "1961", "1861", "1991"], ["Кто жил в замках в Средние века?", "рыцари", "динозавры", "космонавты"], ["Что изобрёл Гутенберг?", "печатный станок", "телефон", "паровоз"], ["Пирамиды в Египте строили для...", "фараонов", "рыцарей", "пиратов"], ["Год Победы в Великой Отечественной?", "1945", "1918", "1961"], ["Пётр I был...", "царём", "поэтом", "учёным"]]],
+	["Английский", 2, [["Cat это...", "кошка", "собака", "мышь"], ["«Школа» по-английски?", "school", "shop", "house"], ["Red это...", "красный", "синий", "зелёный"], ["«Привет» по-английски?", "hello", "bye", "sorry"], ["Winter это...", "зима", "лето", "весна"], ["Five это...", "пять", "четыре", "девять"], ["«Друг» по-английски?", "friend", "family", "teacher"]]],
+	["Музыка", 2, [["Сколько нот в октаве?", "7", "5", "10"], ["У какого инструмента есть клавиши?", "пианино", "барабан", "флейта"], ["Кто написал «Щелкунчика»?", "Чайковский", "Моцарт", "Бах"], ["Кто сочиняет музыку?", "композитор", "художник", "повар"], ["Сколько струн у гитары?", "6", "4", "8"], ["Громко по-музыкальному?", "форте", "пиано", "легато"], ["Самый большой смычковый?", "контрабас", "скрипка", "альт"]]],
+	["Физика", 2, [["Вода кипит при...", "100 градусах", "50 градусах", "0 градусах"], ["Лёд это...", "твёрдая вода", "газ", "пар"], ["Что тянет всё к земле?", "гравитация", "ветер", "звук"], ["Единица длины?", "метр", "литр", "килограмм"], ["Что быстрее?", "свет", "звук", "одинаково"], ["Магнит притягивает...", "железо", "дерево", "стекло"], ["Единица массы?", "килограмм", "метр", "секунда"]]],
+	["Окружающий мир", 3, [["Столица России?", "Москва", "Казань", "Сочи"], ["Когда лёд тает?", "в тепле", "в мороз", "никогда"], ["Сколько месяцев в году?", "12", "10", "14"], ["Кто даёт молоко?", "корова", "курица", "рыба"], ["Ближайшая к нам звезда?", "Солнце", "Луна", "Марс"], ["Откуда восходит солнце?", "с востока", "с запада", "с севера"], ["Планета, где мы живём?", "Земля", "Венера", "Юпитер"]]],
+	["Биология", 3, [["Что растения берут из воздуха?", "углекислый газ", "азот", "гелий"], ["Сколько ног у паука?", "8", "6", "10"], ["Кто делает мёд?", "пчёлы", "осы", "мухи"], ["Какой орган качает кровь?", "сердце", "лёгкие", "желудок"], ["Кто из них млекопитающее?", "кит", "акула", "щука"], ["Зелёный пигмент растений?", "хлорофилл", "гемоглобин", "глюкоза"], ["Чем питаются травоядные?", "растениями", "мясом", "камнями"]]],
+	["География", 3, [["Самый большой океан?", "Тихий", "Атлантический", "Северный Ледовитый"], ["Самая высокая гора мира?", "Эверест", "Эльбрус", "Монблан"], ["Сколько океанов на Земле?", "5", "3", "7"], ["Самое глубокое озеро?", "Байкал", "Ладожское", "Онежское"], ["Где находится Сахара?", "в Африке", "в Азии", "в Европе"], ["Столица Франции?", "Париж", "Рим", "Берлин"], ["Самая большая страна?", "Россия", "Китай", "Канада"]]]]
 
 var world: Node3D
 var rooms: Array = []
 var lesson: Dictionary = {}
 var gym: Dictionary = {}
 var staff: Array = []
-var portal_wait := 0.0
+
+func subjects_of(room: int) -> Array:
+	var list := []
+	for k in range(SUBJECTS.size()):
+		if SUBJECTS[k][1] == room:
+			list.append(k)
+	return list
 
 func build() -> void:
 	_grounds()
+	_gate()
 	_building()
 	for i in range(4):
 		_classroom(i, AT + Vector3(-21 + i * 14.0, 0, 0))
 	_gym_hall()
 	_canteen()
 	_book_shop()
-	_portal_frame(HOME_PORTAL, "ШКОЛА\nвход")
-	_portal_frame(BACK_PORTAL, "ДОМОЙ")
+	_signpost()
 
 func _grounds() -> void:
-	U.solid(world, AT + Vector3(0, -0.5, 0), Vector3(90, 1, 70))
-	world.st("box", AT + Vector3(0, -0.5, 0), Vector3(90, 1, 70), Color(0.93, 0.95, 1.0), false, false, "snow")
-	for s in [-1.0, 1.0]:
-		world.wall(AT + Vector3(45 * s, 3, 0), Vector3(1, 6, 70), Color(0.6, 0.45, 0.35), "brick")
-		world.wall(AT + Vector3(0, 3, 35 * s), Vector3(90, 6, 1), Color(0.6, 0.45, 0.35), "brick")
+	var brick := Color(0.6, 0.45, 0.35)
+	for side in [-1.0, 1.0]:
+		world.wall(AT + Vector3(36 * side, 3, 0), Vector3(1, 6, 60), brick, "brick")
+	world.wall(AT + Vector3(0, 3, -30), Vector3(72, 6, 1), brick, "brick")
 	for k in range(8):
-		world.tree(AT + Vector3(-38 + k * 11.0, 0, 28), 1.0)
+		world.tree(AT + Vector3(-31 + k * 9.0, 0, 26), 1.0)
+
+# ворота на южной стороне двора (к городу): створки раздвигаются, когда подходишь
+func _gate() -> void:
+	var brick := Color(0.6, 0.45, 0.35)
+	for side in [-1.0, 1.0]:
+		world.wall(AT + Vector3(20.0 * side, 3, 30), Vector3(32, 6, 1), brick, "brick")
+		world.wall(AT + Vector3(4.6 * side, 3.3, 30), Vector3(1.2, 6.6, 1.2), Color(0.5, 0.36, 0.28), "brick")
+	world.st("box", AT + Vector3(0, 4.7, 30), Vector3(8, 0.5, 1.0), Color(0.5, 0.36, 0.28), false, false, "brick")
+	U.text(world, "ШКОЛА № 2019", AT + Vector3(0, 5.6, 30.6), 0.9, Color(1, 0.9, 0.4))
+	var leaves := []
+	for side in [-1.0, 1.0]:
+		var leaf := U.solid(world, AT + Vector3(2.0 * side, 2.1, 30), Vector3(4, 4.2, 0.12))
+		U.part(leaf, "box", Vector3(0, 2.0, 0), Vector3(3.9, 0.12, 0.1), Color(0.1, 0.3, 0.22))
+		U.part(leaf, "box", Vector3(0, -2.0, 0), Vector3(3.9, 0.12, 0.1), Color(0.1, 0.3, 0.22))
+		for k in range(7):
+			U.part(leaf, "box", Vector3(-1.8 + k * 0.6, 0, 0), Vector3(0.1, 4.0, 0.1), Color(0.15, 0.45, 0.32))
+		leaves.append({"node": leaf, "home": leaf.position.x, "side": side})
+	world.doors.append({"center": AT + Vector3(0, 1.0, 30), "leaves": leaves, "open": 0.0, "slide": 3.6})
+
+# указатель на перекрёстке в центре города
+func _signpost() -> void:
+	var at := Vector3(1.5, 0, -19)
+	U.part(world, "box", at + Vector3(0, 1.4, 0), Vector3(0.12, 2.8, 0.12), Color(0.25, 0.25, 0.28))
+	U.part(world, "box", at + Vector3(0, 2.6, 0), Vector3(1.9, 0.55, 0.08), Color(0.1, 0.35, 0.7))
+	U.text(world, "ШКОЛА ↑ 160 м", at + Vector3(0, 2.6, 0.06), 0.2, Color.WHITE)
 
 func _building() -> void:
 	world._room(AT, Vector3(56, 5, 36), Color(0.88, 0.72, 0.45), Color(0.72, 0.6, 0.45), 1.0)
@@ -76,44 +114,66 @@ func _person(pos: Vector3, color: Color, role: String, yaw: float) -> Dictionary
 	return g
 
 func _classroom(i: int, c: Vector3) -> void:
-	var title: String = SUBJECTS[i][0]
-	U.text(world, title, c + Vector3(0, 3.4, -2.85), 0.45, Color(0.15, 0.2, 0.45), 180)
+	U.text(world, ROOM_NAMES[i], c + Vector3(0, 3.4, -2.85), 0.3, Color(0.15, 0.2, 0.45), 180)
 	world.st("box", c + Vector3(0, 2.2, -17.75), Vector3(8, 2.4, 0.1), Color(0.08, 0.28, 0.18))
-	var board := U.text(world, title + "\nнажми «Урок» или «Контрольная»", c + Vector3(0, 2.4, -17.6), 0.26)
+	var board := U.text(world, "", c + Vector3(0, 2.4, -17.6), 0.26)
 	_person(c + Vector3(-4.5, 0, -16), Color.from_hsv(0.08 + i * 0.2, 0.5, 0.6), "teacher", PI)
+	var answers: Array = [[], [], []]
 	for row in range(2):
 		for col in range(4):
 			var d := c + Vector3(-4.5 + col * 3.0, 0, -9 + row * 2.6)
 			world.wall(d + Vector3(0, 0.55, 0), Vector3(1.4, 0.08, 0.7), Color(0.75, 0.55, 0.3), "wood")
 			world.st("box", d + Vector3(0, 0.27, 0), Vector3(0.1, 0.54, 0.1), Color(0.3, 0.3, 0.33))
-			if (row + col + i) % 3 != 0:
+			if row == 0:
+				# ответы нажимаются прямо на парте
+				var pad := U.node(self, d + Vector3(0, 0.6, 0))
+				pad.rotation.x = -PI / 2
+				for k in range(3):
+					answers[k].append(world.items.button(pad, Vector3(-0.46 + k * 0.46, 0, 0), Vector3(0.42, 0.3, 0.04), Color(0.15, 0.4, 0.75), "—", answer.bind(i, k)))
+			elif (col + i) % 3 != 0:
 				_person(d + Vector3(0, -0.2, 0.8), Color.from_hsv((row * 4 + col) * 0.12, 0.6, 0.8), "pupil", 0.0)
 	var stand := U.node(self, c + Vector3(0, 0.95, -13.5))
-	var answers: Array = []
-	for k in range(3):
-		answers.append(world.items.button(stand, Vector3(-0.75 + k * 0.75, 0.2, 0), Vector3(0.68, 0.24, 0.08), Color(0.15, 0.4, 0.75), "—", answer.bind(i, k)))
-	world.items.button(stand, Vector3(-0.45, -0.12, 0), Vector3(0.8, 0.22, 0.08), Color(0.15, 0.6, 0.25), "Урок (1 мин)", start.bind(i, false))
-	world.items.button(stand, Vector3(0.45, -0.12, 0), Vector3(0.8, 0.22, 0.08), Color(0.75, 0.25, 0.2), "Контрольная", start.bind(i, true))
 	world.st("box", c + Vector3(0, 0.4, -13.6), Vector3(0.2, 0.8, 0.1), Color(0.3, 0.3, 0.33))
-	rooms.append({"center": c + Vector3(0, 0, -10.5), "board": board, "answers": answers})
+	var room := {"center": c + Vector3(0, 0, -10.5), "board": board, "answers": answers, "sub": subjects_of(i)[0]}
+	room["subject_button"] = world.items.button(stand, Vector3(0, 0.22, 0), Vector3(1.5, 0.22, 0.08), Color(0.4, 0.3, 0.7), "Предмет", cycle_subject.bind(i))
+	world.items.button(stand, Vector3(-0.45, -0.08, 0), Vector3(0.8, 0.22, 0.08), Color(0.15, 0.6, 0.25), "Урок (1 мин)", start.bind(i, false))
+	world.items.button(stand, Vector3(0.45, -0.08, 0), Vector3(0.8, 0.22, 0.08), Color(0.75, 0.25, 0.2), "Контрольная", start.bind(i, true))
+	rooms.append(room)
+	_idle(i)
 
-func _set_answer(button: Node3D, words: String) -> void:
+func _relabel(button: Node3D, words: String, width: float) -> void:
 	var label: Label3D = button.get_child(1)
 	label.text = words
 	label.pixel_size = 0.05 / 64.0
-	U.fit(label, 0.62)
+	U.fit(label, width)
+
+func _set_answer(button: Node3D, words: String) -> void:
+	_relabel(button, words, 0.38)
+
+func subject_name(i: int) -> String:
+	return SUBJECTS[rooms[i]["sub"]][0]
+
+func _idle(i: int) -> void:
+	_relabel(rooms[i]["subject_button"], "Предмет: " + subject_name(i), 1.4)
+	rooms[i]["board"].text = "%s\nВыбери предмет, нажми «Урок» или «Контрольная»\nи отвечай на парте" % subject_name(i)
+	for k in range(3):
+		for b in rooms[i]["answers"][k]:
+			_set_answer(b, "—")
+
+func cycle_subject(i: int) -> void:
+	if not lesson.is_empty():
+		return
+	var list := subjects_of(i)
+	rooms[i]["sub"] = list[(list.find(rooms[i]["sub"]) + 1) % list.size()]
+	_idle(i)
 
 func has_book(look: String) -> bool:
 	return world.items.grabs.any(func(g): return g["owned"] and g["look"] == look) or world.items.backpack.any(func(g): return g["look"] == look)
 
 func start(i: int, test: bool) -> void:
-	if world.is_weekend():
-		rooms[i]["board"].text = "Сегодня выходной!\nПриходи в будний день"
-		FX.play(world, "no", rooms[i]["center"])
-		return
 	if not lesson.is_empty() or not gym.is_empty():
 		return
-	var queue: Array = SUBJECTS[i][2].duplicate()
+	var queue: Array = SUBJECTS[rooms[i]["sub"]][2].duplicate()
 	queue.shuffle()
 	lesson = {"room": i, "test": test, "left": LESSON, "queue": queue, "done": 0, "right": 0, "note": "", "options": []}
 	FX.play(world, "coin", rooms[i]["center"])
@@ -126,17 +186,18 @@ func _question() -> void:
 	var options: Array = [q[1], q[2], q[3]]
 	options.shuffle()
 	# с учебником один неверный ответ зачёркнут (на контрольной нельзя)
-	if not lesson["test"] and has_book(SUBJECTS[i][1]):
+	if not lesson["test"] and has_book(ROOM_BOOKS[i]):
 		options[options.find(q[2])] = "—"
 	lesson["options"] = options
 	lesson["correct"] = q[1]
 	lesson["text"] = q[0]
 	for k in range(3):
-		_set_answer(rooms[i]["answers"][k], options[k])
+		for b in rooms[i]["answers"][k]:
+			_set_answer(b, options[k])
 	_show()
 
 func _show() -> void:
-	var head := "Контрольная: вопрос %d из 5" % (lesson["done"] + 1) if lesson["test"] else "Урок"
+	var head := "%s. Контрольная: вопрос %d из 5" % [subject_name(lesson["room"]), lesson["done"] + 1] if lesson["test"] else "%s. Урок" % subject_name(lesson["room"])
 	rooms[lesson["room"]]["board"].text = "%s   %d сек\n%s\n%s" % [head, ceili(lesson["left"]), lesson["text"], lesson["note"]]
 
 func answer(i: int, k: int) -> void:
@@ -163,11 +224,11 @@ func finish() -> void:
 	var grade := mark(lesson["right"], 5 if test else lesson["done"])
 	var pay: int = [0, 0, 0, 100, 200, 300][grade] if test else lesson["right"] * 15
 	world.items.money += pay
-	rooms[i]["board"].text = "%s окончен%s\nПравильно: %d из %d\nОценка: %d   Награда: %d ₽" % [
-		"Контрольная" if test else "Урок", "а" if test else "", lesson["right"], 5 if test else lesson["done"], grade, pay]
-	for k in range(3):
-		_set_answer(rooms[i]["answers"][k], "—")
+	var report := "%s: %s окончен%s\nПравильно: %d из %d\nОценка: %d   Награда: %d ₽" % [
+		subject_name(i), "Контрольная" if test else "Урок", "а" if test else "", lesson["right"], 5 if test else lesson["done"], grade, pay]
 	lesson = {}
+	_idle(i)
+	rooms[i]["board"].text = report
 	FX.play(world, "open", rooms[i]["center"])
 
 func _gym_hall() -> void:
@@ -192,9 +253,6 @@ func _gym_hall() -> void:
 var gym_parts: Dictionary = {}
 
 func start_gym() -> void:
-	if world.is_weekend():
-		gym_parts["label"].text = "Сегодня выходной!"
-		return
 	if not gym.is_empty() or not lesson.is_empty():
 		return
 	gym = {"left": LESSON, "score": 0}
@@ -238,32 +296,12 @@ func _book_shop() -> void:
 	world.wall(q + Vector3(0, 0.55, 0), Vector3(1.0, 1.1, 3.5), Color(0.55, 0.35, 0.2), "wood")
 	U.text(world, "УЧЕБНИКИ", q + Vector3(0.2, 2.6, 0), 0.45, Color(1, 0.9, 0.4), 90)
 	world.add_desk("school_books", q, Vector3(1, 0, 0), 1.1, 1.0)
-	world.items._stand_at("school_books", [["Математика", 100, "book_math"], ["Русский", 100, "book_rus"], ["Английский", 100, "book_eng"], ["Окруж. мир", 100, "book_world"]])
-
-func _portal_frame(at: Vector3, words: String) -> void:
-	U.part(world, "box", at + Vector3(0, 1.25, 0), Vector3(1.8, 2.4, 0.06), Color(0.2, 0.55, 1.0, 0.55), true)
-	for s in [-0.95, 0.95]:
-		U.part(world, "box", at + Vector3(s, 1.25, 0), Vector3(0.14, 2.5, 0.14), Color(0.15, 0.4, 0.9), true)
-	U.part(world, "box", at + Vector3(0, 2.52, 0), Vector3(2.04, 0.14, 0.14), Color(0.15, 0.4, 0.9), true)
-	U.text(world, words, at + Vector3(0, 1.6, 0.08), 0.3)
-
-func _portals(delta: float) -> void:
-	portal_wait = maxf(portal_wait - delta, 0.0)
-	var items = world.items
-	if portal_wait > 0.0 or items.game != "" or items.drive != null or not world.places.flight.is_empty():
-		return
-	for pair in [[HOME_PORTAL, AT + Vector3(0, 0.3, 22)], [BACK_PORTAL, HOME_PORTAL + Vector3(0, 0.3, 1.8)]]:
-		var me: Vector3 = world.player.camera.global_position - pair[0]
-		if absf(me.x) < 0.9 and absf(me.z) < 0.5 and me.y > 0.0 and me.y < 2.6:
-			portal_wait = 2.0
-			world.places.ride(pair[1])
-			return
+	world.items._stand_at("school_books", [["Точные науки (каб. 1)", 100, "book_math"], ["Гуманитарный (каб. 2)", 100, "book_rus"], ["Языки (каб. 3)", 100, "book_eng"], ["Природа (каб. 4)", 100, "book_world"]])
 
 func _process(delta: float) -> void:
 	if world.player == null:
 		return
-	_portals(delta)
-	var open: bool = not world.is_weekend()
+	var open := true
 	var near: bool = world.player.global_position.distance_to(AT) < 80.0
 	for g in staff:
 		g["root"].visible = open and near
@@ -272,8 +310,10 @@ func _process(delta: float) -> void:
 		lesson["left"] -= delta
 		# ушёл из класса: урок отменяется без оценки
 		if me.distance_to(rooms[lesson["room"]]["center"]) > 14.0:
-			rooms[lesson["room"]]["board"].text = "Ты ушёл с урока"
+			var gone: int = lesson["room"]
 			lesson = {}
+			_idle(gone)
+			rooms[gone]["board"].text = "Ты ушёл с урока"
 		elif lesson["left"] <= 0.0:
 			finish()
 		else:

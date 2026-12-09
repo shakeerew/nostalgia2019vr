@@ -12,7 +12,7 @@ const Dialogs = preload("res://dialogs.gd")
 const Models = preload("res://models.gd")
 const FX = preload("res://fx.gd")
 const DAY_LENGTH := 1200.0
-const SNOW := 800
+const SNOW := 600
 
 var player: Player
 var items: Node3D
@@ -47,7 +47,7 @@ var last_hands := [Vector3.ZERO, Vector3.ZERO]
 # участки под магазинами (x, z, ширина, глубина), там нельзя строить высотки
 const PLOTS := [Rect2(-26, -32, 16, 14), Rect2(5, -40, 26, 22), Rect2(-25, 2, 10, 8), Rect2(15, 2, 10, 8),
 	Rect2(-25, 16, 10, 8), Rect2(15, 16, 10, 8), Rect2(-68, 1.5, 12, 16), Rect2(48, -3, 28, 18), Rect2(-68, 17.5, 12, 9),
-	Rect2(55, 16, 14, 13), Rect2(76, -6, 50, 36), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12), Rect2(-103, 6, 22, 16), Rect2(-111, 54, 22, 18), Rect2(44, -34, 40, 18), Rect2(-10, -34, 8, 18)]
+	Rect2(55, 16, 14, 13), Rect2(76, -6, 50, 36), Rect2(136, -4, 28, 24), Rect2(-222, 8, 100, 54), Rect2(-6, -5, 12, 12), Rect2(-103, 6, 22, 16), Rect2(-111, 54, 22, 18), Rect2(44, -34, 40, 18), Rect2(-10, -34, 8, 18), Rect2(-90, -40, 30, 22), Rect2(-38, -212, 76, 64)]
 const ROADS := [Rect2(-230, -16, 460, 8), Rect2(-230, 28, 460, 8), Rect2(-230, 154, 460, 8), Rect2(-46, -230, 8, 460), Rect2(38, -230, 8, 460)]
 var sellers: Array = []
 var extra_routes: Array = []  # маршруты NPC из других мест
@@ -764,6 +764,11 @@ func _update_npcs(delta: float) -> void:
 	var t := now()
 	for g in npcs:
 		var root: Node3D = g["root"]
+		if not g.get("talking", false) and root.position.distance_squared_to(me) > 4900.0:
+			# далёкие прохожие обновляются раз в четыре кадра
+			g["tick"] = g.get("tick", 0) + 1
+			if g["tick"] % 4 != 0:
+				continue
 		if g.get("talking", false):
 			var face := me - root.position
 			root.rotation.y = atan2(-face.x, -face.z)
@@ -822,24 +827,34 @@ func _cars() -> void:
 
 func _update_cars(delta: float) -> void:
 	var t := now()
+	var me := player.camera.global_position
 	for c in cars:
 		var car: Node3D = c["node"]
 		var dir: Vector3 = c["dir"]
 		var len: float = c["len"]
 		var along := fposmod(c["start"] + c["speed"] * t, len) - len / 2.0
 		car.position = c["origin"] + dir * along
+		if car.position.distance_squared_to(me) > 10000.0:
+			continue  # издалека колёса не крутим
 		for w in c["wheels"]:
 			w.rotate_x(-c["speed"] * delta / 0.33)
 
 func _update_doors(delta: float) -> void:
 	var me := player.camera.global_position
 	for d in doors:
-		var near: bool = me.distance_to(d["center"]) < 3.5
-		for g in npcs:
-			near = near or g["root"].position.distance_to(d["center"]) < 2.0
+		var dist := me.distance_to(d["center"])
+		if dist > 40.0 and d["open"] <= 0.0:
+			continue  # далеко и закрыта: ничего не делаем
+		var near: bool = dist < 3.5
+		if dist < 40.0 and not near:
+			for g in npcs:
+				if g["root"].position.distance_squared_to(d["center"]) < 4.0:
+					near = true
+					break
 		d["open"] = move_toward(d["open"], 1.0 if near else 0.0, delta * 2.0)
+		var slide: float = d.get("slide", 1.45)
 		for leaf in d["leaves"]:
-			leaf["node"].position.x = leaf["home"] + leaf["side"] * 1.45 * smoothstep(0.0, 1.0, d["open"])
+			leaf["node"].position.x = leaf["home"] + leaf["side"] * slide * smoothstep(0.0, 1.0, d["open"])
 
 # ---------- снег ----------
 func _snow() -> void:
@@ -860,8 +875,23 @@ func _snow() -> void:
 	mi.custom_aabb = AABB(Vector3(-150, -5, -150), Vector3(300, 50, 300))
 	add_child(mi)
 
+var snow_frame := 0
+var snow_dt := 0.0
+var snow_look := 0.0
+var snow_near: Array = []
+
 func _update_snow(delta: float) -> void:
+	snow_frame += 1
+	snow_dt += delta
+	if snow_frame % 2 != 0:
+		return  # снег обновляется через кадр
+	delta = snow_dt
+	snow_dt = 0.0
 	var center := player.camera.global_position
+	snow_look -= delta
+	if snow_look <= 0.0:
+		snow_look = 0.5
+		snow_near = indoor.filter(func(b: AABB): return b.grow(16.0).has_point(center))
 	for i in range(SNOW):
 		var f: Vector3 = flakes[i]
 		f.y -= (0.55 + (i % 5) * 0.1) * delta
@@ -869,7 +899,7 @@ func _update_snow(delta: float) -> void:
 			f.y += 10
 		flakes[i] = f
 		var p := Vector3(center.x + f.x + sin(clock + i) * 0.25, f.y, center.z + f.z)
-		for box in indoor:
+		for box in snow_near:
 			if box.has_point(p):
 				p.y = -50
 				break

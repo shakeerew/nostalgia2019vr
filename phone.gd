@@ -75,7 +75,7 @@ func show_app(name: String) -> void:
 	elif app == "week":
 		var today: int = items.world.weekday()
 		for i in range(7):
-			var line: String = "%s: %s" % [items.world.DAY_SHORT[i], "выходной" if i >= 5 else "школа или работа"]
+			var line: String = "%s: %s" % [items.world.DAY_SHORT[i], "выходной: работа и школа по желанию" if i >= 5 else "школа или работа"]
 			var color := Color(1, 0.9, 0.3) if i == today else (Color(1, 0.6, 0.55) if i >= 5 else Color.WHITE)
 			U.text(page, ("▶ " if i == today else "") + line, Vector3(0, 0.145 - i * 0.04, 0.006), 0.017, color)
 	elif app == "camera":

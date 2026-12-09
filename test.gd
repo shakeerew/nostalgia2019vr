@@ -168,6 +168,7 @@ func logic() -> void:
 	var sample = load("res://u.gd").text(main, "Тест 2019", Vector3(0, 3, 0), 0.2)
 	sample.text = "Новый 2019 ₽"
 	await wait(3)
+	sample._process(1.0)
 	assert(sample.back.text == sample.text and sample.back.visible and not sample.double_sided and not sample.back.double_sided)
 	for ch in "Quicksand Жёлтый ₽":
 		assert(sample.font.has_char(ch.unicode_at(0)) or sample.font.fallbacks.any(func(f): return f.has_char(ch.unicode_at(0))))
@@ -176,17 +177,27 @@ func logic() -> void:
 	# неделя и выходные
 	items.phones[0].show_app("week")
 	main.day_override = 5
+	# в выходные работа и школа остаются, по желанию
 	main.jobs.start("snow")
-	assert(main.jobs.active == "")
-	items.start_job()
-	assert(items.job.is_empty())
+	assert(main.jobs.active == "snow")
+	main.jobs._clear()
+	main.jobs.start("load")
+	assert(main.jobs.targets.size() == 6 and main.jobs.targets[0]["node"].global_position.distance_to(main.jobs.PALLET) < 3.0)
+	main.jobs._clear()
 	main.school.start(0, false)
-	main.school.start_gym()
-	assert(main.school.lesson.is_empty() and main.school.gym.is_empty())
+	assert(not main.school.lesson.is_empty())
+	main.school.lesson = {}
 	main.day_override = 0
 	print("week ok")
 	# урок, контрольная на пятёрку и физра
 	main.places.ride(main.school.rooms[0]["center"] + Vector3(0, 0.3, 0))
+	# у школы три предмета в каждом кабинете, ответы нажимаются на парте
+	assert(main.school.subjects_of(0).size() == 3 and main.school.SUBJECTS.size() == 12)
+	main.school.cycle_subject(0)
+	assert(main.school.subject_name(0) == "Вероятность и статистика")
+	assert(main.school.rooms[0]["answers"][0].size() == 4)
+	for sj in main.school.SUBJECTS:
+		assert(sj[2].size() >= 5)
 	main.school.start(0, true)
 	var pocket: int = items.money
 	for q in range(5):
@@ -215,16 +226,17 @@ func logic() -> void:
 			main.dialogs.show_node(key)
 		main.dialogs.close()
 	print("dialogs ok ", main.talkers.size())
-	# порталы в школу и обратно
-	main.places.ride(main.school.HOME_PORTAL + Vector3(0, 0.3, 0))
-	main.school.portal_wait = 0.0
-	main.school._portals(0.1)
-	assert(main.player.global_position.z < -500)
-	main.places.ride(main.school.BACK_PORTAL + Vector3(0, 0.3, 0))
-	main.school.portal_wait = 0.0
-	main.school._portals(0.1)
-	assert(main.player.global_position.z > -20)
-	print("school portals ok")
+	# школа в городе: ворота открываются, когда подходишь
+	var gate: Dictionary = main.doors.filter(func(d): return d.get("slide", 0.0) > 3.0)[0]
+	main.places.ride(Vector3(0, 0.3, main.school.AT.z + 33))
+	for k in range(40):
+		main._update_doors(0.1)
+	assert(gate["open"] > 0.99 and main.school.AT.z < -100)
+	main.places.ride(Vector3(0, 0.3, -30))
+	for k in range(40):
+		main._update_doors(0.1)
+	assert(gate["open"] < 0.01)
+	print("school gate ok")
 	main.places.ride(Vector3(0, 0.3, -8))
 	# голос: ADPCM-кодек сохраняет форму сигнала
 	var wave := PackedFloat32Array()
@@ -413,10 +425,12 @@ func shots() -> void:
 		["tramp_b", Vector3(104, 24.5, 6), Vector3(103, 20.5, -5), 0.5],
 		["portal", Vector3(-170, 1.7, 42), Vector3(-170, 1.4, 50), 0.5],
 		["phone", Vector3(-2.5, 1.0, 1.25), Vector3(-2.5, 0.66, 0.7), 0.5],
-		["sch_out", Vector3(14, 6, -566), Vector3(0, 2, -590), 0.5],
-		["sch_class", Vector3(-21, 2.2, -609), Vector3(-21, 1.6, -617), 0.5],
-		["sch_gym", Vector3(-8, 3.5, -584), Vector3(-20, 1, -592), 0.5],
-		["sch_canteen", Vector3(7, 3.0, -585), Vector3(24, 0.8, -590), 0.5],
+		["warehouse", Vector3(-76, 2.4, -22), Vector3(-76, 1.4, -34), 0.5],
+		["gate", Vector3(0, 3, -140), Vector3(0, 2.5, -180), 0.5],
+		["sch_out", Vector3(14, 6, -146), Vector3(0, 2, -170), 0.5],
+		["sch_class", Vector3(-21, 2.2, -189), Vector3(-21, 1.6, -197), 0.5],
+		["sch_gym", Vector3(-8, 3.5, -164), Vector3(-20, 1, -172), 0.5],
+		["sch_canteen", Vector3(7, 3.0, -165), Vector3(24, 0.8, -170), 0.5],
 		["window", Vector3(697, 35.6, -33), Vector3(705, 30, -60), 0.5],
 		["car", Vector3(4, 2.2, -5), Vector3(0, 0.6, -10), 0.5],
 		["night", Vector3(24, 6, 2), Vector3(-5, 2, -22), 0.0]]
